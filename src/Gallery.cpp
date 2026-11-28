@@ -16,6 +16,7 @@
 
 #include "Dds.h"
 #include "Frames.h"
+#include "Lang.h"
 #include "Ui.h"
 #include "Wall.h"
 
@@ -1044,6 +1045,23 @@ namespace Gallery
 			}
 		}
 
+		// Frame and shape names as the player reads them (translated); the English ones stay for files and logs.
+		const char* const* StyleNamesShown(int a_shape)
+		{
+			static const auto names = [] {
+				std::array<std::vector<const char*>, Frames::kShapeCount> v;
+				for (int sh = 0; sh < Frames::kShapeCount; ++sh) {
+					for (int st = 0; st < Frames::StyleCount(sh); ++st) {
+						v[sh].push_back(Lang::FrameName(Frames::StyleName(sh, st)));
+					}
+				}
+				return v;
+			}();
+			return names[Frames::ClampShape(a_shape)].data();
+		}
+		const char* StyleNameShown(int a_shape, int a_style) { return Lang::FrameName(Frames::StyleName(a_shape, a_style)); }
+		const char* ShapeNameShown(int a_shape) { return Lang::ShapeName(Frames::kShapes[Frames::ClampShape(a_shape)].name); }
+
 		fs::path DefaultPictureFolder()
 		{
 			PWSTR    docs = nullptr;
@@ -1065,7 +1083,7 @@ namespace Gallery
 			if (::GetKeyNameTextW(lparam, name, 64) > 0) {
 				return ToUtf8(fs::path(name));
 			}
-			return fmt::format("Key 0x{:02X}", a_dik);
+			return Lang::F("settings.key_unnamed", { { "code", fmt::format("0x{:02X}", a_dik) } });
 		}
 
 		fs::path DataTexturesFolder()
@@ -1622,6 +1640,9 @@ namespace Gallery
 			files.uiRegular = uiReg.c_str();
 			files.uiSemiBold = uiSemi.c_str();
 			files.uiItalic = uiItal.c_str();
+			files.rangesText = Lang::GlyphRanges(true);  // translations: Latin, Greek, Cyrillic + the language file's letters
+			files.rangesTitle = Lang::GlyphRanges(false);
+			files.extra = Lang::ExtraFont().empty() ? nullptr : Lang::ExtraFont().c_str();
 			Theme::Setup(scale, cfg.fontSize, files);
 			ImGui::GetIO().MouseDrawCursor = g_open;
 			spdlog::info("UI: look {}, scale {:.2f}, font {} ({})", Theme::StyleName(Theme::CurrentStyle()), scale, cfg.fontSize,
@@ -1732,11 +1753,11 @@ namespace Gallery
 				a_stem.erase(a_stem.begin());
 			}
 			if (a_stem.empty()) {
-				return "Type a name.";
+				return T("rename.err_empty");
 			}
 			for (const char c : a_stem) {
 				if (std::strchr("\\/:*?\"<>|", c) || static_cast<unsigned char>(c) < 0x20) {
-					return "A name can't contain any of these: \\ / : * ? \" < > |";
+					return T("rename.err_chars");
 				}
 			}
 			std::string upper = a_stem;
@@ -1744,7 +1765,7 @@ namespace Gallery
 			static const char* reserved[] = { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "LPT1", "LPT2", "LPT3" };
 			for (const char* r : reserved) {
 				if (upper == r) {
-					return "Windows doesn't allow that name.";
+					return T("rename.err_reserved");
 				}
 			}
 			const fs::path from = it.path;
@@ -1755,7 +1776,7 @@ namespace Gallery
 			std::error_code ec;
 			const bool sameFileOtherCase = _wcsicmp(to.c_str(), from.c_str()) == 0;
 			if (!sameFileOtherCase && fs::exists(to, ec)) {
-				return "There's already a picture called " + ToUtf8(to.filename()) + ".";
+				return Lang::F("rename.err_exists", { { "name", ToUtf8(to.filename()) } });
 			}
 			if (!::MoveFileExW(from.c_str(), to.c_str(), 0)) {
 				const DWORD err = ::GetLastError();
@@ -1770,7 +1791,7 @@ namespace Gallery
 					text.pop_back();
 				}
 				spdlog::warn("Rename {} -> {} failed: {}", ToUtf8(from), ToUtf8(to), text);
-				return "Couldn't rename it: " + text;
+				return Lang::F("rename.err_failed", { { "error", text } });
 			}
 			spdlog::info("Renamed picture {} -> {}", ToUtf8(from), ToUtf8(to));
 			it.path = to;
@@ -1805,8 +1826,8 @@ namespace Gallery
 			auto&          f = g_frameMenu;
 			int            pct = static_cast<int>(std::lround(f.scale * 100.0f));
 			Ui::FrameModel fm;
-			fm.style = Frames::StyleName(f.shape, f.style);
-			fm.shape = Frames::kShapes[f.shape].name;
+			fm.style = StyleNameShown(f.shape, f.style);
+			fm.shape = ShapeNameShown(f.shape);
 			fm.picture = f.picture.c_str();
 			fm.sizePct = &pct;
 			fm.canMove = !f.picture.empty();
@@ -1817,7 +1838,7 @@ namespace Gallery
 			fm.previewLoading = g_previewLoading;
 			fm.previewMissing = g_previewMissing;
 			fm.canvasAspect = Frames::kShapes[Frames::ClampShape(f.shape)].canvasW / Frames::kShapes[Frames::ClampShape(f.shape)].canvasH;
-			fm.styles = Frames::StyleNames(f.shape);
+			fm.styles = StyleNamesShown(f.shape);
 			fm.styleCount = Frames::StyleCount(f.shape);
 			fm.framePreview = [shape = f.shape](int style) { return FramePreviewFor(shape, style); };
 			fm.currentStyle = f.style;
@@ -2020,11 +2041,11 @@ namespace Gallery
 						if (auto* cm = RE::ControlMap::GetSingleton()) {  // also a game control? (allowed, but say so)
 							const auto ev = cm->GetUserEventName(dik, RE::INPUT_DEVICE::kKeyboard);
 							if (!ev.empty()) {
-								g_smKeyWarning = fmt::format("Also the game's \"{}\" key - it will do both.", ev);
+								g_smKeyWarning = Lang::F("settings.key_game_too", { { "control", std::string(ev) } });
 							}
 						}
 					} else {
-						g_smKeyWarning = KeyName(dik) + " can't be used as the gallery key.";
+						g_smKeyWarning = Lang::F("settings.key_not_usable", { { "key", KeyName(dik) } });
 					}
 				}
 			}
@@ -2035,9 +2056,9 @@ namespace Gallery
 			m.waitingForKey = g_captureKey;
 			m.keyName = g_smKeyName.c_str();
 			m.keyWarning = g_smKeyWarning.empty() ? nullptr : g_smKeyWarning.c_str();
-			m.landscapeStyles = Frames::StyleNames(0);
+			m.landscapeStyles = StyleNamesShown(0);
 			m.landscapeCount = Frames::StyleCount(0);
-			g_smOthers = fmt::format("Square: {}  \xC2\xB7  Portrait: {}", Frames::StyleName(1, m.defaultStyle), Frames::StyleName(2, m.defaultStyle));
+			g_smOthers = Lang::F("settings.default_frame_others", { { "square", StyleNameShown(1, m.defaultStyle) }, { "portrait", StyleNameShown(2, m.defaultStyle) } });
 			m.defaultStyleOthers = g_smOthers.c_str();
 			m.iniPath = g_iniPath.c_str();
 			m.error = g_smError.empty() ? nullptr : g_smError.c_str();
@@ -2095,10 +2116,7 @@ namespace Gallery
 			gm.folder = folder.c_str();
 			gm.framesOnWalls = Wall::FrameCount();
 			gm.replaceMode = g_replaceTarget.has_value();
-			gm.notice = g_virtualFileHint ?
-			                "Some pictures can't be opened until the game restarts - this folder is inside Mod Organizer's virtual Data folder. "
-			                "Leave sFolder empty in Hearthframe.ini to use Documents\\My Games\\Skyrim Special Edition\\Hearthframe\\Pictures, where new pictures work right away." :
-			                nullptr;
+			gm.notice = g_virtualFileHint ? T("gallery.mo2_notice") : nullptr;
 			gm.thumbSize = &cfg.thumbSize;
 			static int uiPct = 100;
 			if (g_pendingUiScale < 0.0f && !ImGui::IsAnyItemActive()) {
@@ -2132,8 +2150,8 @@ namespace Gallery
 				pp.thumbW = th->w;
 				pp.thumbH = th->h;
 				pp.missing = th->missing;
-				pp.frame = Frames::StyleName(pi.shape, pi.style);
-				pp.shape = Frames::kShapes[Frames::ClampShape(pi.shape)].name;
+				pp.frame = StyleNameShown(pi.shape, pi.style);
+				pp.shape = ShapeNameShown(pi.shape);
 				pp.canvasAspect = Frames::kShapes[Frames::ClampShape(pi.shape)].canvasW / Frames::kShapes[Frames::ClampShape(pi.shape)].canvasH;
 				pp.sizePct = static_cast<int>(std::lround(pi.scale * 100.0f));
 				pp.place = pi.place.c_str();
@@ -2191,11 +2209,11 @@ namespace Gallery
 			static std::vector<const char*> shapeNames = [] {
 				std::vector<const char*> v;
 				for (const auto& sh : Frames::kShapes) {
-					v.push_back(sh.name);
+					v.push_back(Lang::ShapeName(sh.name));
 				}
 				return v;
 			}();
-			gm.stylesFor = [](int shape) { return std::pair<const char* const*, int>(Frames::StyleNames(shape), Frames::StyleCount(shape)); };
+			gm.stylesFor = [](int shape) { return std::pair<const char* const*, int>(StyleNamesShown(shape), Frames::StyleCount(shape)); };
 			gm.shapes = shapeNames.data();
 			gm.shapeCount = Frames::kShapeCount;
 			gm.hangStyle = &g_hangStyle;
@@ -2352,6 +2370,8 @@ namespace Gallery
 		cfg.recursive = ::GetPrivateProfileIntA("General", "bRecursive", 0, ini.c_str()) != 0;
 		cfg.thumbSize = std::clamp(static_cast<int>(::GetPrivateProfileIntA("General", "iThumbnailSize", 200, ini.c_str())), 100, 320);
 		g_shapeFolder = std::clamp(static_cast<int>(::GetPrivateProfileIntA("General", "iGalleryFolder", 0, ini.c_str())), 0, Frames::kShapeCount);
+		::GetPrivateProfileStringA("General", "sLanguage", "", buf, MAX_PATH, ini.c_str());
+		Lang::SetOverride(buf);  // the file is read later, once the game knows its own sLanguage
 		::GetPrivateProfileStringA("General", "fFontSize", "18", buf, MAX_PATH, ini.c_str());
 		cfg.fontSize = std::clamp(static_cast<float>(std::atof(buf)), 8.0f, 64.0f);
 		::GetPrivateProfileStringA("General", "fUIScale", "1.0", buf, MAX_PATH, ini.c_str());
@@ -2648,13 +2668,9 @@ namespace Gallery
 		ImGui::NewFrame();
 		if (infoLine) {
 			io.MouseDrawCursor = false;
-			const auto values = fmt::format("{}  \xC2\xB7  {}  \xC2\xB7  Size {:.0f}%  \xC2\xB7  Distance {:+.2f}", placing.frame, placing.shape,
-				placing.scale * 100.0f, placing.distance);
-			static const char* const hints[] = {
-				"Click: hang   \xC2\xB7   Wheel or Left/Right: size   \xC2\xB7   Shift + Wheel or Left/Right: frame   \xC2\xB7   Up/Down: distance   \xC2\xB7   Right-click / Esc: cancel",
-				"Click: hang   \xC2\xB7   Left/Right: size   \xC2\xB7   Shift+Left/Right: frame   \xC2\xB7   Up/Down: distance   \xC2\xB7   Right-click / Esc: cancel",
-				"Click: hang   \xC2\xB7   Wheel: size   \xC2\xB7   Shift+Wheel: frame   \xC2\xB7   Up/Down: distance   \xC2\xB7   Right-click / Esc: cancel",
-			};
+			const auto values = Lang::F("hud.values", { { "frame", placing.frame }, { "shape", placing.shape },
+				{ "size", fmt::format("{:.0f}%", placing.scale * 100.0f) }, { "distance", fmt::format("{:+.2f}", placing.distance) } });
+			const char* const hints[] = { T("hud.keys_both"), T("hud.keys_arrows"), T("hud.keys_wheel") };
 			if (Theme::IsModern()) {
 				Ui::PlacementHud hud;
 				hud.frame = placing.frame.c_str();

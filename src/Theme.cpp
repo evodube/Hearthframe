@@ -14,6 +14,8 @@
 
 #include "Theme.h"
 
+#include "Lang.h"
+
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -440,18 +442,34 @@ namespace Theme
 			return true;
 		}
 
-		ImFont* LoadFont(const char* a_path, float a_size)
+		FontFiles g_files;  // the last Setup's files (ranges, fallback fonts)
+
+		// One font, plus fallbacks merged in for letters it lacks (the first font that has a letter wins):
+		// a_fallback (e.g. Inter under Cinzel, which has no Cyrillic) and the language file's own font.
+		ImFont* LoadFont(const char* a_path, float a_size, bool a_title = false, const char* a_fallback = nullptr)
 		{
-			auto& io = ImGui::GetIO();
-			if (FileExists(a_path)) {
-				ImFontConfig fc;
-				fc.OversampleH = 2;
-				fc.OversampleV = 2;
-				if (auto* f = io.Fonts->AddFontFromFileTTF(a_path, a_size, &fc)) {
-					return f;
+			auto&          io = ImGui::GetIO();
+			const ImWchar* ranges = a_title ? g_files.rangesTitle : g_files.rangesText;
+			if (!FileExists(a_path)) {
+				return nullptr;
+			}
+			ImFontConfig fc;
+			fc.OversampleH = 2;
+			fc.OversampleV = 2;
+			ImFont* f = io.Fonts->AddFontFromFileTTF(a_path, a_size, &fc, ranges);
+			if (!f) {
+				return nullptr;
+			}
+			for (const char* merge : { a_fallback, g_files.extra }) {
+				if (merge && *merge && std::strcmp(merge, a_path) != 0 && FileExists(merge)) {
+					ImFontConfig mc;
+					mc.MergeMode = true;
+					mc.OversampleH = 1;  // the fallback letters: plenty sharp, half the atlas space
+					mc.OversampleV = 1;
+					io.Fonts->AddFontFromFileTTF(merge, a_size, &mc, ranges);
 				}
 			}
-			return nullptr;
+			return f;
 		}
 
 		void Diamond(ImDrawList* a_dl, const ImVec2& a_c, float a_r, ImU32 a_col)
@@ -497,6 +515,7 @@ namespace Theme
 		const float size = g_base * g_s;
 		io.Fonts->Clear();  // Setup may run again when the interface size or style changes
 
+		g_files = a_files;
 		const char* reg = L->sans && a_files.sansRegular ? a_files.sansRegular : a_files.regular;
 		const char* bold = L->sans && a_files.sansBold ? a_files.sansBold : a_files.bold;
 		const char* ital = L->sans && a_files.sansItalic ? a_files.sansItalic : a_files.italic;
@@ -506,7 +525,7 @@ namespace Theme
 			fc.SizePixels = size;
 			g_body = io.Fonts->AddFontDefault(&fc);
 		}
-		g_bold = LoadFont(bold, size * 1.9f);  // big: used for titles and numbers (drawn smaller when needed)
+		g_bold = LoadFont(bold, size * 1.9f, true);  // big: used for titles and numbers (drawn smaller when needed)
 		if (!g_bold) {
 			g_bold = g_body;
 		}
@@ -519,7 +538,7 @@ namespace Theme
 			if (ImFont* f = LoadFont(a_files.uiRegular, size * 0.92f)) {
 				g_body = f;
 			}
-			if (ImFont* f = LoadFont(a_files.display, size * 1.9f)) {
+			if (ImFont* f = LoadFont(a_files.display, size * 1.9f, true, a_files.uiSemiBold)) {  // Cinzel is Latin only
 				g_bold = f;
 			}
 			if (ImFont* f = LoadFont(a_files.uiItalic, size * 0.88f)) {
@@ -868,16 +887,80 @@ namespace Theme
 		}
 	}
 
+	// ------------------------------------------------------------------ UTF-8
+	// Headings are drawn letter by letter (capitals, tracking). Letters are whole UTF-8 characters,
+	// never single bytes, so accented, Cyrillic, Greek and CJK text survives.
+	namespace
+	{
+		// Reads one character at a_p into a_ch (NUL-terminated, at most 4 bytes + NUL); returns the next position.
+		const char* NextChar(const char* a_p, char (&a_ch)[8], bool& a_lower, bool a_upper)
+		{
+			unsigned int c = 0;
+			const char*  p = a_p;
+			const auto   b0 = static_cast<unsigned char>(*p);
+			int          n = b0 < 0x80 ? 1 : (b0 >> 5) == 0x6 ? 2 : (b0 >> 4) == 0xE ? 3 : (b0 >> 3) == 0x1E ? 4 : 1;
+			for (int i = 1; i < n; ++i) {
+				if ((static_cast<unsigned char>(p[i]) & 0xC0) != 0x80) {
+					n = 1;  // broken sequence: take the byte alone
+					break;
+				}
+			}
+			c = n == 1 ? b0 : n == 2 ? (b0 & 0x1F) : n == 3 ? (b0 & 0x0F) : (b0 & 0x07);
+			for (int i = 1; i < n; ++i) {
+				c = (c << 6) | (static_cast<unsigned char>(p[i]) & 0x3F);
+			}
+			a_lower = false;
+			if (c > 0 && c < 0x10000) {
+				wchar_t w = static_cast<wchar_t>(c);
+				a_lower = ::IsCharLowerW(w) != 0;
+				if (a_upper && a_lower) {
+					::CharUpperBuffW(&w, 1);
+					c = w;
+				}
+			}
+			if (c < 0x80 && n == 1) {
+				a_ch[0] = static_cast<char>(c);
+				a_ch[1] = 0;
+			} else if (n == 1) {  // stray byte: draw as is
+				a_ch[0] = static_cast<char>(b0);
+				a_ch[1] = 0;
+			} else if (c < 0x800) {
+				a_ch[0] = static_cast<char>(0xC0 | (c >> 6));
+				a_ch[1] = static_cast<char>(0x80 | (c & 0x3F));
+				a_ch[2] = 0;
+			} else if (c < 0x10000) {
+				a_ch[0] = static_cast<char>(0xE0 | (c >> 12));
+				a_ch[1] = static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+				a_ch[2] = static_cast<char>(0x80 | (c & 0x3F));
+				a_ch[3] = 0;
+			} else {
+				std::memcpy(a_ch, a_p, 4);
+				a_ch[4] = 0;
+			}
+			return a_p + n;
+		}
+	}
+
+	void PopChar(std::string& a_s)
+	{
+		while (!a_s.empty() && (static_cast<unsigned char>(a_s.back()) & 0xC0) == 0x80) {
+			a_s.pop_back();  // continuation bytes
+		}
+		if (!a_s.empty()) {
+			a_s.pop_back();  // the lead byte
+		}
+	}
+
 	// ------------------------------------------------------------------ text
 	float SmallCapsWidth(ImFont* a_font, float a_size, const char* a_text)
 	{
 		float       w = 0.0f;
 		const float smallSize = a_size * 0.78f;
 		const float track = a_size * 0.06f;
-		char        ch[2] = { 0, 0 };
-		for (const char* p = a_text; *p; ++p) {
-			const bool lower = std::islower(static_cast<unsigned char>(*p)) != 0;
-			ch[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
+		char        ch[8] = {};
+		bool        lower = false;
+		for (const char* p = a_text; *p;) {
+			p = NextChar(p, ch, lower, true);
 			w += a_font->CalcTextSizeA(lower ? smallSize : a_size, FLT_MAX, 0.0f, ch).x + track;
 		}
 		return w;
@@ -889,11 +972,11 @@ namespace Theme
 		const float track = a_size * 0.06f;
 		const float drop = (a_size - smallSize) * 0.80f;  // keep the small letters on the same baseline
 		float       x = a_pos.x;
-		char        ch[2] = { 0, 0 };
-		for (const char* p = a_text; *p; ++p) {
-			const bool  lower = std::islower(static_cast<unsigned char>(*p)) != 0;
+		char        ch[8] = {};
+		bool        lower = false;
+		for (const char* p = a_text; *p;) {
+			p = NextChar(p, ch, lower, true);
 			const float sz = lower ? smallSize : a_size;
-			ch[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
 			a_dl->AddText(a_font, sz, ImVec2(x, a_pos.y + (lower ? drop : 0.0f)), a_col, ch);
 			x += a_font->CalcTextSizeA(sz, FLT_MAX, 0.0f, ch).x + track;
 		}
@@ -912,9 +995,10 @@ namespace Theme
 				{
 					const float track = a_size * 0.14f;
 					float       x = a_pos.x;
-					char        ch[2] = { 0, 0 };
-					for (const char* p = a_text; *p; ++p) {
-						ch[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
+					char        ch[8] = {};
+					bool        lower = false;
+					for (const char* p = a_text; *p;) {
+						p = NextChar(p, ch, lower, true);
 						a_dl->AddText(a_font, a_size * 0.86f, ImVec2(x, a_pos.y + a_size * 0.08f), a_col, ch);
 						x += a_font->CalcTextSizeA(a_size * 0.86f, FLT_MAX, 0.0f, ch).x + track;
 					}
@@ -934,9 +1018,10 @@ namespace Theme
 			case Title::Upper:
 				{
 					float w = 0.0f;
-					char  ch[2] = { 0, 0 };
-					for (const char* p = a_text; *p; ++p) {
-						ch[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
+					char  ch[8] = {};
+					bool  lower = false;
+					for (const char* p = a_text; *p;) {
+						p = NextChar(p, ch, lower, true);
 						w += a_font->CalcTextSizeA(a_size * 0.86f, FLT_MAX, 0.0f, ch).x + a_size * 0.14f;
 					}
 					return w;
@@ -1348,7 +1433,7 @@ namespace Theme
 			if (centerSub) {  // centre the subtitle (and the Open folder button after it) under the title
 				float total = sz.x;
 				if (subMode == 2) {
-					total += S(14.0f) + S(10.0f) * 2 + S(16.0f) + S(7.0f) + g_body->CalcTextSizeA(S(15.0f), FLT_MAX, 0.0f, "Open folder").x;
+					total += S(14.0f) + S(10.0f) * 2 + S(16.0f) + S(7.0f) + g_body->CalcTextSizeA(S(15.0f), FLT_MAX, 0.0f, T("main.open_folder")).x;
 				}
 				sp.x = (std::max)(p.x + S(6.0f), cx - total * 0.5f);
 			}
@@ -1369,7 +1454,7 @@ namespace Theme
 				dl->AddText(g_italic, ss, sp, L->textDim, a_subtitle);
 			}
 			if (subMode == 2) {  // small "Open folder" button after the path
-				const char*  label = "Open folder";
+				const char*  label = T("main.open_folder");
 				const float  ls = S(15.0f);
 				const ImVec2 lsz = g_body->CalcTextSizeA(ls, FLT_MAX, 0.0f, label);
 				const float  icon = S(16.0f), padX = S(10.0f), bh = S(28.0f);
@@ -2021,7 +2106,7 @@ namespace Theme
 			editing = boxId;
 		}
 		if (ImGui::IsItemHovered() && !active) {
-			ImGui::SetTooltip("Click to type a value (%d - %d)", a_min, a_max);
+			ImGui::SetTooltip("%s", Lang::F("common.type_value", { { "min", std::to_string(a_min) }, { "max", std::to_string(a_max) } }).c_str());
 		}
 		if (ImGui::IsItemDeactivated() && editing == boxId) {
 			char* end = nullptr;
@@ -2209,7 +2294,7 @@ namespace Theme
 				return s;
 			}
 			while (!s.empty() && HeadingWidth(LabelFont(), a_size, (s + "...").c_str()) > a_maxW) {
-				s.pop_back();
+				PopChar(s);
 			}
 			return s + "...";
 		}
@@ -2313,7 +2398,7 @@ namespace Theme
 			auto width = [&](const std::string& s) { return LabelFont()->CalcTextSizeA(ns, FLT_MAX, 0.0f, s.c_str()).x; };
 			if (width(name) > maxW) {
 				while (name.size() > 1 && width(name + "...") > maxW) {
-					name.pop_back();
+					PopChar(name);
 				}
 				name += "...";
 			}
@@ -2459,8 +2544,10 @@ namespace Theme
 			size_t            start = 0;
 			while (true) {
 				const size_t      sep = keys.find_first_of("+/", start);
-				const std::string k = keys.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
-				const int         arrow = k == "Up" ? 0 : k == "Down" ? 1 : k == "Left" ? 2 : k == "Right" ? 3 : -1;
+				const std::string id = keys.substr(start, sep == std::string::npos ? std::string::npos : sep - start);
+				const int         arrow = id == "Up" ? 0 : id == "Down" ? 1 : id == "Left" ? 2 : id == "Right" ? 3 : -1;
+				const char*       shown = Lang::Find("key." + id);  // key caps can be translated too ("Wheel" -> "Molette")
+				const std::string k = shown ? shown : id;
 				const ImVec2      kt = LabelFont()->CalcTextSizeA(ks, FLT_MAX, 0.0f, k.c_str());
 				const float       kw = arrow >= 0 ? kh : (std::max)(kh, kt.x + S(16.0f));
 				if (a_draw) {

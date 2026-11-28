@@ -14,6 +14,8 @@
 
 #include "Ui.h"
 
+#include "Lang.h"
+
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -29,6 +31,12 @@ namespace Ui
 	{
 		constexpr const char* kTimes = "\xC3\x97";  // multiplication sign
 		constexpr const char* kDot = "\xC2\xB7";    // middle dot
+
+		// A button size at least a_minW wide, wider when a (translated) label needs it.
+		ImVec2 Wide(const char* a_label, float a_minW, float a_h = 0.0f)
+		{
+			return ImVec2((std::max)(S(a_minW), Theme::ButtonLabelWidth(a_label) + S(40.0f)), a_h);
+		}
 
 		ImVec2 Fit(float w, float h, float maxW, float maxH)
 		{
@@ -112,20 +120,20 @@ namespace Ui
 		GalleryResult DrawGrid(GalleryModel& m)
 		{
 			GalleryResult r;
-			if (Theme::Button("Refresh", ImVec2(S(150.0f), 0))) {
+			if (Theme::Button(T("gallery.refresh"), Wide(T("gallery.refresh"), 150.0f))) {
 				r.action = GalleryAction::Refresh;
 			}
 			ImGui::SameLine(0.0f, S(8.0f));
-			if (Theme::Button("Settings", ImVec2(S(150.0f), 0))) {
+			if (Theme::Button(T("gallery.settings"), Wide(T("gallery.settings"), 150.0f))) {
 				r.action = GalleryAction::OpenSettings;
 			}
 			// Toolbar: the search field takes the room that's left, so the sliders always fit. When the
 			// window is too narrow even for a small search field, the sliders move to their own row.
 			const float gap = S(24.0f);
 			const float sp = ImGui::GetStyle().ItemSpacing.x;
-			float       slidersW = ImGui::CalcTextSize("Thumbnails").x + sp + S(260.0f);
+			float       slidersW = ImGui::CalcTextSize(T("gallery.thumbnails")).x + sp + S(260.0f);
 			if (m.uiScalePct) {
-				slidersW += gap + ImGui::CalcTextSize("Interface").x + sp + S(220.0f);
+				slidersW += gap + ImGui::CalcTextSize(T("gallery.interface")).x + sp + S(220.0f);
 			}
 			bool slidersOwnRow = false;
 			if (m.search) {
@@ -149,7 +157,7 @@ namespace Ui
 					ImGui::PushStyleColor(c, IM_COL32(0, 0, 0, 0));
 				}
 				ImGui::SetNextItemWidth(searchW - clearW);
-				ImGui::InputTextWithHint("##search", "Search pictures...", m.search, static_cast<size_t>(m.searchSize), ImGuiInputTextFlags_EscapeClearsAll);
+				ImGui::InputTextWithHint("##search", T("gallery.search_hint"), m.search, static_cast<size_t>(m.searchSize), ImGuiInputTextFlags_EscapeClearsAll);
 				const bool active = ImGui::IsItemActive();
 				bool       hovered = ImGui::IsItemHovered();
 				ImGui::PopStyleColor(3);
@@ -163,7 +171,7 @@ namespace Ui
 					}
 					clearHov = ImGui::IsItemHovered();
 					if (clearHov) {
-						ImGui::SetTooltip("Clear search");
+						ImGui::SetTooltip("%s", T("gallery.clear_search"));
 					}
 					const ImVec2 c = ca + ImVec2(clearW * 0.5f, h * 0.5f);
 					const float  r = S(6.5f);
@@ -189,7 +197,7 @@ namespace Ui
 				ImGui::SameLine(0.0f, gap);
 			}
 			ImGui::AlignTextToFramePadding();
-			ImGui::TextDisabled("Thumbnails");
+			ImGui::TextDisabled("%s", T("gallery.thumbnails"));
 			ImGui::SameLine();
 			Theme::SliderInt("##thumbs", m.thumbSize, 100, 320, "%d px", S(260.0f));
 			if (ImGui::IsItemDeactivatedAfterEdit()) {
@@ -198,14 +206,14 @@ namespace Ui
 			if (m.uiScalePct) {
 				ImGui::SameLine(0.0f, S(24.0f));
 				ImGui::AlignTextToFramePadding();
-				ImGui::TextDisabled("Interface");
+				ImGui::TextDisabled("%s", T("gallery.interface"));
 				ImGui::SameLine();
 				Theme::SliderInt("##uiscale", m.uiScalePct, 60, 200, "%d%%", S(220.0f));
 				if (ImGui::IsItemDeactivatedAfterEdit()) {
 					r.action = GalleryAction::UiScale;
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("Size of all Hearthframe windows.\nCtrl + mouse wheel also works in any of them.");
+					ImGui::SetTooltip("%s", T("gallery.interface_tip"));
 				}
 			}
 			ImGui::Spacing();
@@ -214,8 +222,8 @@ namespace Ui
 				// folder tabs: All / one per shape
 				const float tabH = S(46.0f);
 				for (int f = 0; f <= m.shapeCount && f < 4; ++f) {
-					char label[64];
-					std::snprintf(label, sizeof label, "%s  %d", f == 0 ? "All" : m.shapes[f - 1], m.folderCounts[f]);
+					char label[128];
+					std::snprintf(label, sizeof label, "%s  %d", f == 0 ? T("gallery.tab_all") : m.shapes[f - 1], m.folderCounts[f]);
 					if (f > 0) {
 						ImGui::SameLine(0.0f, S(8.0f));
 					}
@@ -239,17 +247,18 @@ namespace Ui
 					ImGui::Dummy(ImVec2(0, S(8.0f)));
 				}
 				if (m.pictures.empty() && m.shapeFolder && *m.shapeFolder > 0 && m.totalPictures > 0 && !(m.search && m.search[0])) {
-					Theme::SectionLabel("Empty folder");
-					ImGui::TextWrapped("No %s pictures in this folder.", m.shapes[*m.shapeFolder - 1]);
+					Theme::SectionLabel(T("gallery.empty_tab.title"));
+					ImGui::TextWrapped("%s", Lang::F("gallery.empty_tab.text", { { "shape", m.shapes[*m.shapeFolder - 1] } }).c_str());
 				} else if (m.pictures.empty() && m.search && m.search[0] && m.totalPictures > 0) {
-					Theme::SectionLabel("No matches");
-					ImGui::TextWrapped("No picture name contains \"%s\".", m.search);
+					Theme::SectionLabel(T("gallery.no_matches.title"));
+					ImGui::TextWrapped("%s", Lang::F("gallery.no_matches.text", { { "search", m.search } }).c_str());
 				} else if (m.pictures.empty() && m.scanning) {
-					Theme::SectionLabel("Loading pictures");
-					ImGui::TextWrapped("Reading %s ...", m.folder);
+					Theme::SectionLabel(T("gallery.loading.title"));
+					ImGui::TextWrapped("%s", Lang::F("gallery.loading.text", { { "folder", m.folder } }).c_str());
 				} else if (m.pictures.empty()) {
-					Theme::SectionLabel("No pictures yet");
-					std::string msg = "Put .png, .jpg, .bmp or .tga files in this folder, then press Refresh:\n";
+					Theme::SectionLabel(T("gallery.no_pictures.title"));
+					std::string msg = T("gallery.no_pictures.text");
+					msg += "\n";
 					msg += m.folder;
 					ImGui::TextWrapped("%s", msg.c_str());
 				}
@@ -285,10 +294,10 @@ namespace Ui
 					const bool clicked = ImGui::InvisibleButton("##pic", cardSize);
 					const bool hovered = ImGui::IsItemHovered();
 					if (m.renameBuf && ImGui::BeginPopupContextItem("##card")) {
-						if (ImGui::Selectable("Open")) {
+						if (ImGui::Selectable(T("gallery.menu_open"))) {
 							r = { GalleryAction::Open, i };
 						}
-						if (ImGui::Selectable("Rename...")) {
+						if (ImGui::Selectable(T("gallery.menu_rename"))) {
 							g_openRename = true;
 							g_renameIndex = i;
 						}
@@ -301,12 +310,12 @@ namespace Ui
 						if (pic.origW > 0) {
 							std::snprintf(detail, sizeof detail, "%d %s %d", pic.origW, kTimes, pic.origH);
 						}
-						Theme::PictureCard(dl, p, cell, pic.thumb, pw0, ph0, pic.name, pic.failed ? "can't read" : "loading...", hovered, detail);
+						Theme::PictureCard(dl, p, cell, pic.thumb, pw0, ph0, pic.name, pic.failed ? T("common.cant_read") : T("common.loading"), hovered, detail);
 						if (hovered && !ImGui::IsPopupOpen("##card") && (cardStyle != 4 || pic.failed)) {  // modern cards show their name
 							if (pic.failed && pic.error && *pic.error) {
-								ImGui::SetTooltip("%s\nCan't read: %s\nPress Refresh to try again.", pic.name, pic.error);
+								ImGui::SetTooltip("%s\n%s", pic.name, Lang::F("gallery.tip_unreadable", { { "error", pic.error } }).c_str());
 							} else {
-								ImGui::SetTooltip("%s\n%d %s %d\nRight-click to rename", pic.name, pic.origW, kTimes, pic.origH);
+								ImGui::SetTooltip("%s\n%d %s %d\n%s", pic.name, pic.origW, kTimes, pic.origH, T("gallery.tip_rename"));
 							}
 						}
 						if (clicked) {
@@ -332,7 +341,7 @@ namespace Ui
 					if (pic.thumb) {
 						dl->AddImage(pic.thumb, a + ImVec2(in, in), b - ImVec2(in, in));
 					} else {
-						Centered(Theme::Italic(), Theme::Italic()->FontSize, Theme::Muted(), a, b, pic.failed ? "can't read" : "loading...");
+						Centered(Theme::Italic(), Theme::Italic()->FontSize, Theme::Muted(), a, b, pic.failed ? T("common.cant_read") : T("common.loading"));
 					}
 					Theme::CardFront(dl, a, b, hovered);
 					// caption
@@ -348,9 +357,9 @@ namespace Ui
 					if (hovered) {
 						if (ImGui::IsPopupOpen("##card")) {
 						} else if (pic.failed && pic.error && *pic.error) {
-							ImGui::SetTooltip("%s\nCan't read: %s\nPress Refresh to try again.", pic.name, pic.error);
+							ImGui::SetTooltip("%s\n%s", pic.name, Lang::F("gallery.tip_unreadable", { { "error", pic.error } }).c_str());
 						} else {
-							ImGui::SetTooltip("%s\n%d %s %d\nRight-click to rename", pic.name, pic.origW, kTimes, pic.origH);
+							ImGui::SetTooltip("%s\n%d %s %d\n%s", pic.name, pic.origW, kTimes, pic.origH, T("gallery.tip_rename"));
 						}
 					}
 					if (clicked) {
@@ -365,7 +374,7 @@ namespace Ui
 			Theme::EndParchment();
 			if (Theme::FooterHeight() > 0.0f) {
 				static const char* keys[] = { "LMB", "RMB", "Ctrl+Wheel", "Esc" };
-				static const char* labels[] = { "Open", "Rename", "Interface size", "Close" };
+				const char*        labels[] = { T("gallery.hint_open"), T("gallery.hint_rename"), T("gallery.hint_interface"), T("gallery.hint_close") };
 				Theme::KeyHints(keys, labels, 4);
 			}
 			return r;
@@ -463,7 +472,7 @@ namespace Ui
 					const float fs = font->FontSize * 0.82f;
 					if (font->CalcTextSizeA(fs, FLT_MAX, 0.0f, nm.c_str()).x > tw) {
 						while (nm.size() > 1 && font->CalcTextSizeA(fs, FLT_MAX, 0.0f, (nm + "...").c_str()).x > tw) {
-							nm.pop_back();
+							Theme::PopChar(nm);
 						}
 						nm += "...";
 					}
@@ -494,18 +503,18 @@ namespace Ui
 				return;
 			}
 			Theme::DrawChrome();
-			if (Theme::Header("Hang on Wall", pic.name) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+			if (Theme::Header(T("hang.title"), pic.name) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
 				ImGui::CloseCurrentPopup();
 			}
 			const int best = m.bestShape ? m.bestShape(pic.origW, pic.origH) : 0;
 			if (Theme::BeginParchment("##hang", ImVec2(0, 0), false, true)) {
-				Theme::SectionLabel("Shape");
+				Theme::SectionLabel(T("hang.shape"));
 				{
 					Flow flow;
 					for (int i = 0; i < m.shapeCount; ++i) {
 						std::string label = m.shapes[i];
 						if (i == best) {
-							label += "  (best fit)";
+							label += std::string("  ") + T("hang.best_fit");
 						}
 						flow.Next(label.c_str());
 						ImGui::PushID(100 + i);
@@ -516,7 +525,7 @@ namespace Ui
 					}
 				}
 				ImGui::Dummy(ImVec2(0, S(6.0f)));
-				Theme::SectionLabel("Frame");
+				Theme::SectionLabel(T("hang.frame"));
 				if (m.stylesFor) {
 					const auto [names, count] = m.stylesFor(*m.hangShape);
 					*m.hangStyle = std::clamp(*m.hangStyle, 0, (std::max)(0, count - 1));
@@ -547,18 +556,18 @@ namespace Ui
 				ImGui::Dummy(ImVec2(0, S(4.0f)));
 				if (m.textureSize) {
 					const auto [tw, th] = m.textureSize(*m.hangShape);
-					Theme::TextItalic("The picture is cropped to fill the frame %s %d %s %d texture", kDot, tw, kTimes, th);
+					Theme::TextItalic("%s", Lang::F("hang.cropped", { { "texture", std::to_string(tw) + " " + kTimes + " " + std::to_string(th) } }).c_str());
 				}
 			}
 			Theme::EndParchment();
 			ImGui::Dummy(ImVec2(0, S(6.0f)));
 			const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-			if (Theme::Button("Hang it", ImVec2(bw, S(52.0f)), true)) {
+			if (Theme::Button(T("hang.hang_it"), ImVec2(bw, S(52.0f)), true)) {
 				r = { GalleryAction::Hang, m.viewing };
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
-			if (Theme::Button("Cancel", ImVec2(bw, S(52.0f)))) {
+			if (Theme::Button(T("common.cancel"), ImVec2(bw, S(52.0f)))) {
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::EndPopup();
@@ -569,8 +578,8 @@ namespace Ui
 
 		void DrawChangeFrameBody(FrameModel& m, FrameAction& act)
 		{
-			std::string sub = std::string(m.shape) + " frames  " + kDot + "  the picture stays";
-			if (Theme::Header("Change Frame", sub.c_str())) {
+			std::string sub = Lang::F("change.subtitle", { { "shape", m.shape } });
+			if (Theme::Header(T("change.title"), sub.c_str())) {
 				g_choosingFrame = false;
 			}
 			const bool strip = m.framePreview && m.framePreview(0).tex;
@@ -620,7 +629,7 @@ namespace Ui
 						}
 						dl->AddRect(a, b, cur ? Theme::Gold() : (hov ? (Theme::Gold() & 0x00FFFFFF) | (150u << 24) : IM_COL32(255, 255, 255, 20)), S(8.0f), 0, cur ? S(1.6f) : S(1.0f));
 						if (cur) {  // "current" badge
-							const char*  tag = "CURRENT";
+							const char*  tag = T("change.current");
 							ImFont*      f2 = Theme::Body();
 							const float  fs = f2->FontSize * 0.62f;
 							const ImVec2 ts = f2->CalcTextSizeA(fs, FLT_MAX, 0.0f, tag);
@@ -633,7 +642,7 @@ namespace Ui
 						const float fs = font->FontSize * 0.82f;
 						if (font->CalcTextSizeA(fs, FLT_MAX, 0.0f, nm.c_str()).x > tw) {
 							while (nm.size() > 1 && font->CalcTextSizeA(fs, FLT_MAX, 0.0f, (nm + "...").c_str()).x > tw) {
-								nm.pop_back();
+								Theme::PopChar(nm);
 							}
 							nm += "...";
 						}
@@ -683,7 +692,7 @@ namespace Ui
 				Theme::EndParchment();
 			}
 			ImGui::Dummy(ImVec2(0, S(6.0f)));
-			if (Theme::Button("Done", ImVec2(ImGui::GetContentRegionAvail().x, S(52.0f)), true)) {
+			if (Theme::Button(T("common.done"), ImVec2(ImGui::GetContentRegionAvail().x, S(52.0f)), true)) {
 				g_choosingFrame = false;
 			}
 		}
@@ -695,26 +704,26 @@ namespace Ui
 			const auto&   pic = m.pictures[m.viewing];
 			const ImVec2  nav(S(130.0f), 0);
 			const bool    keys = KeysFree();
-			if (Theme::Button("Back", nav) || (keys && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+			if (Theme::Button(T("viewer.back"), Wide(T("viewer.back"), 130.0f)) || (keys && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
 				r.action = GalleryAction::Back;
 			}
 			ImGui::SameLine();
-			if (Theme::Button("Previous", nav) || (keys && ImGui::IsKeyPressed(ImGuiKey_LeftArrow))) {
+			if (Theme::Button(T("viewer.previous"), Wide(T("viewer.previous"), 130.0f)) || (keys && ImGui::IsKeyPressed(ImGuiKey_LeftArrow))) {
 				r.action = GalleryAction::Prev;
 			}
 			ImGui::SameLine();
-			if (Theme::Button("Next", nav) || (keys && ImGui::IsKeyPressed(ImGuiKey_RightArrow))) {
+			if (Theme::Button(T("viewer.next"), Wide(T("viewer.next"), 130.0f)) || (keys && ImGui::IsKeyPressed(ImGuiKey_RightArrow))) {
 				r.action = GalleryAction::Next;
 			}
 			if (m.renameBuf) {
 				ImGui::SameLine(0.0f, S(24.0f));
-				if (Theme::Button("Rename", nav)) {
+				if (Theme::Button(T("viewer.rename"), Wide(T("viewer.rename"), 130.0f))) {
 					g_openRename = true;
 					g_renameIndex = m.viewing;
 				}
 			}
 			// primary action on the right
-			const char* primary = m.replaceMode ? "Use for this frame" : "Hang on wall";
+			const char* primary = m.replaceMode ? T("viewer.use_for_frame") : T("viewer.hang_on_wall");
 			const float pw = ImGui::CalcTextSize(primary).x + S(20.0f) * 2.0f + S(24.0f);
 			ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - pw);
 			if (Theme::Button(primary, ImVec2(pw, 0), true)) {
@@ -723,7 +732,8 @@ namespace Ui
 			ImGui::Spacing();
 			ImGui::TextUnformatted(pic.name);
 			ImGui::SameLine();
-			Theme::TextItalic("  %d %s %d   %s   %d of %d", pic.origW, kTimes, pic.origH, kDot, m.viewing + 1, static_cast<int>(m.pictures.size()));
+			Theme::TextItalic("  %d %s %d   %s   %s", pic.origW, kTimes, pic.origH, kDot,
+				Lang::F("viewer.position", { { "n", std::to_string(m.viewing + 1) }, { "total", std::to_string(m.pictures.size()) } }).c_str());
 
 			// picture on a dark inset
 			ImGui::PushStyleColor(ImGuiCol_ChildBg, Theme::ViewerBg());
@@ -742,7 +752,7 @@ namespace Ui
 					dl->AddImage(tex, ia, ia + sz);
 				} else {
 					Centered(Theme::Italic(), Theme::Italic()->FontSize, Theme::Muted(), a, b,
-						m.fullFailed ? "This picture could not be read." : "Loading...");
+						m.fullFailed ? T("viewer.unreadable") : T("common.loading"));
 				}
 			}
 			ImGui::EndChild();
@@ -780,16 +790,15 @@ namespace Ui
 				strays += pp.stray ? 1 : 0;
 			}
 			const int pictures = static_cast<int>(m.placed.size()) - strays;
-			char      sub[96];
-			std::snprintf(sub, sizeof sub, "%d picture%s on walls in this save", pictures, pictures == 1 ? "" : "s");
-			if (Theme::Header("Placed Pictures", sub) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+			const std::string sub = Lang::Plural("placed.subtitle", pictures);
+			if (Theme::Header(T("placed.title"), sub.c_str()) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
 				ImGui::CloseCurrentPopup();
 			}
 			static bool confirmStrays = false;
 			if (strays > 0) {
 				ImGui::AlignTextToFramePadding();
-				Theme::TextItalic("%d stray frame%s without a picture (left over from an earlier session)", strays, strays == 1 ? "" : "s");
-				const char* label = confirmStrays ? "Click again to remove them" : "Remove stray frames";
+				Theme::TextItalic("%s", Lang::Plural("placed.strays", strays).c_str());
+				const char* label = confirmStrays ? T("placed.strays_confirm") : T("placed.strays_remove");
 				const float bw = ImGui::CalcTextSize(label).x + S(48.0f);
 				ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - bw);
 				if (Theme::Button(label, ImVec2(bw, S(40.0f)), confirmStrays)) {
@@ -805,10 +814,10 @@ namespace Ui
 			const float listH = (std::min)(S(640.0f), ImGui::GetIO().DisplaySize.y * 0.66f);
 			if (Theme::BeginParchment("##placed", ImVec2(0, listH), true)) {
 				if (m.placedLoading) {
-					Theme::TextItalic("Looking for your pictures...");
+					Theme::TextItalic("%s", T("placed.looking"));
 				} else if (m.placed.empty()) {
-					Theme::SectionLabel("Nothing on the walls yet");
-					ImGui::TextWrapped("Open a picture and use Hang on wall to put it up.");
+					Theme::SectionLabel(T("placed.empty.title"));
+					ImGui::TextWrapped("%s", T("placed.empty.text"));
 				}
 				auto*       dl = ImGui::GetWindowDrawList();
 				const float cell = S(230.0f);
@@ -847,26 +856,27 @@ namespace Ui
 						}
 						dl->AddImage(pp.thumb, a + ImVec2(in, in), b - ImVec2(in, in), uv0, uv1);
 					} else {
-						Centered(Theme::Italic(), ih, Theme::Muted(), a, b, pp.stray ? "no picture" : (pp.missing ? "picture file not found" : "loading..."));
+						Centered(Theme::Italic(), ih, Theme::Muted(), a, b, pp.stray ? T("placed.no_picture") : (pp.missing ? T("common.file_not_found") : T("common.loading")));
 					}
 					Theme::CardFront(dl, a, b, false);
 					ImGui::Dummy(ImVec2(cell, cell));
 					// name + where
 					const ImVec2 t = ImGui::GetCursorScreenPos();
 					dl->PushClipRect(t, t + ImVec2(cell, textH), true);
-					dl->AddText(ImVec2(t.x + S(2.0f), t.y + S(6.0f)), pp.stray ? Theme::InkSoft() : Theme::Ink(), pp.stray ? "Stray frame (no picture)" : pp.name);
+					dl->AddText(ImVec2(t.x + S(2.0f), t.y + S(6.0f)), pp.stray ? Theme::InkSoft() : Theme::Ink(), pp.stray ? T("placed.stray_name") : pp.name);
 					const std::string where = std::string(pp.place) + (*pp.region && std::strcmp(pp.region, pp.place) != 0 ? std::string(", ") + pp.region : std::string()) +
-					                          (pp.interior ? "  (interior)" : "  (exterior)");
+					                          std::string("  ") + (pp.interior ? T("placed.interior") : T("placed.exterior"));
 					MapPin(dl, ImVec2(t.x + S(2.0f), t.y + S(8.0f) + lh + S(2.0f)), ih, Theme::InkSoft());
 					dl->AddText(Theme::Italic(), ih, ImVec2(t.x + S(4.0f) + ih, t.y + S(8.0f) + lh), Theme::InkSoft(), where.c_str());
 					dl->PopClipRect();
 					ImGui::Dummy(ImVec2(cell, textH));
 					if (ImGui::IsMouseHoveringRect(t, t + ImVec2(cell, textH))) {
-						ImGui::SetTooltip("%s\n%s\n%s frame  %s  %s  %s  %d%%", pp.name, where.c_str(), pp.frame, kDot, pp.shape, kDot, pp.sizePct);
+						ImGui::SetTooltip("%s\n%s\n%s", pp.name, where.c_str(),
+							Lang::F("placed.tip", { { "frame", pp.frame }, { "shape", pp.shape }, { "size", std::to_string(pp.sizePct) + "%" } }).c_str());
 					}
 					// delete, with a second click to confirm
 					const bool confirming = g_confirmDelete == i;
-					if (Theme::Button(confirming ? "Click again to delete" : "Delete", ImVec2(cell, btnH), confirming)) {
+					if (Theme::Button(confirming ? T("placed.delete_confirm") : T("placed.delete"), ImVec2(cell, btnH), confirming)) {
 						if (confirming) {
 							r = { GalleryAction::DeletePlaced, i };
 							g_confirmDelete = -1;
@@ -880,7 +890,7 @@ namespace Ui
 			}
 			Theme::EndParchment();
 			ImGui::Dummy(ImVec2(0, S(6.0f)));
-			if (Theme::Button("Done", ImVec2(ImGui::GetContentRegionAvail().x, S(52.0f)), true)) {
+			if (Theme::Button(T("common.done"), ImVec2(ImGui::GetContentRegionAvail().x, S(52.0f)), true)) {
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::EndPopup();
@@ -923,10 +933,10 @@ namespace Ui
 			const auto        dot = name.find_last_of('.');
 			const std::string ext = dot == std::string::npos ? std::string() : name.substr(dot);
 			Theme::DrawChrome();
-			bool cancel = Theme::Header("Rename Picture", name.c_str());
+			bool cancel = Theme::Header(T("rename.title"), name.c_str());
 			bool submit = false;
 			if (Theme::BeginParchment("##rename", ImVec2(0, 0), false, true)) {
-				Theme::SectionLabel("New name");
+				Theme::SectionLabel(T("rename.new_name"));
 				const float extW = ImGui::CalcTextSize(ext.c_str()).x + S(12.0f);
 				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(12.0f), S(12.0f)));
 				ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - extW);
@@ -943,17 +953,17 @@ namespace Ui
 				if (m.renameError && *m.renameError) {
 					Theme::TextColoredWrapped(Theme::Warning(), m.renameError);
 				} else {
-					Theme::TextItalic("Hung copies of this picture follow the new name.");
+					Theme::TextItalic("%s", T("rename.note"));
 				}
 			}
 			Theme::EndParchment();
 			ImGui::Dummy(ImVec2(0, S(6.0f)));
 			const float bw = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
-			if (Theme::Button("Rename", ImVec2(bw, S(52.0f)), true)) {
+			if (Theme::Button(T("rename.rename"), ImVec2(bw, S(52.0f)), true)) {
 				submit = true;
 			}
 			ImGui::SameLine();
-			if (Theme::Button("Cancel", ImVec2(bw, S(52.0f))) || (!ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+			if (Theme::Button(T("common.cancel"), ImVec2(bw, S(52.0f))) || (!ImGui::IsAnyItemActive() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
 				cancel = true;
 			}
 			if (submit) {
@@ -1000,12 +1010,12 @@ namespace Ui
 				std::snprintf(pics, sizeof pics, "%d", static_cast<int>(m.pictures.size()));
 			}
 			std::snprintf(walls, sizeof walls, "%d", m.framesOnWalls);
-			const Theme::Stat stats[] = { { "Pictures", pics }, { "On walls", walls, "Show the pictures hanging in this save, and where" } };
-			const char*       subtitle = m.replaceMode ? "Choose a new picture for the frame" : m.folder;
+			const Theme::Stat stats[] = { { T("main.stat_pictures"), pics }, { T("main.stat_on_walls"), walls, T("main.stat_on_walls_tip") } };
+			const char*       subtitle = m.replaceMode ? T("main.choose_new_picture") : m.folder;
 			int               clicked = -1;
 			bool              openFolder = false;
 			if (!m.replaceMode && m.openFolderStyle > 0) {
-				Theme::SetSubtitleAction(m.openFolderStyle, &openFolder, "Open this folder in Windows Explorer");
+				Theme::SetSubtitleAction(m.openFolderStyle, &openFolder, T("main.open_folder_tip"));
 			}
 			if (Theme::Header("Hearthframe", subtitle, stats, 2, true, &clicked)) {
 				r.action = GalleryAction::Close;
@@ -1080,12 +1090,12 @@ namespace Ui
 			act = FrameAction::Close;
 		}
 		if (Theme::BeginWindow("Framed picture", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
-			std::string sub = std::string(m.style) + " frame  " + kDot + "  " + m.shape;
-			if (Theme::Header("Framed Picture", sub.c_str())) {
+			std::string sub = Lang::F("framed.subtitle", { { "frame", m.style }, { "shape", m.shape } });
+			if (Theme::Header(T("framed.title"), sub.c_str())) {
 				act = FrameAction::Close;
 			}
 			if (Theme::BeginParchment("##frame", ImVec2(0, 0), false, true)) {
-				Theme::SectionLabel("Picture");
+				Theme::SectionLabel(T("framed.picture"));
 				if (*m.picture) {
 					// preview cropped to the frame's shape, like it looks on the wall
 					const float  maxH = S(220.0f), maxW = ImGui::GetContentRegionAvail().x;
@@ -1115,26 +1125,26 @@ namespace Ui
 						dl->AddImage(m.preview, a + ImVec2(in, in), b - ImVec2(in, in), uv0, uv1);
 					} else {
 						Centered(Theme::Italic(), Theme::Italic()->FontSize, Theme::Muted(), a, b,
-							m.previewMissing ? "picture file not found" : (m.previewLoading ? "loading..." : "no preview"));
+							m.previewMissing ? T("common.file_not_found") : (m.previewLoading ? T("common.loading") : T("framed.no_preview")));
 					}
 					Theme::CardFront(dl, a, b, false);
 					ImGui::Dummy(ImVec2(maxW, h + S(8.0f)));
 				}
-				ImGui::TextWrapped("%s", *m.picture ? m.picture : "(unknown - hung some other way)");
+				ImGui::TextWrapped("%s", *m.picture ? m.picture : T("framed.unknown_picture"));
 				ImGui::Dummy(ImVec2(0, S(6.0f)));
-				Theme::SectionLabel("Size");
+				Theme::SectionLabel(T("framed.size"));
 				if (Theme::SliderInt("##size", m.sizePct, 30, 300, "%d%%", ImGui::GetContentRegionAvail().x)) {
 					act = FrameAction::SizeChanged;
 				}
 				ImGui::Dummy(ImVec2(0, S(6.0f)));
-				Theme::SectionLabel("Distance from wall");
+				Theme::SectionLabel(T("framed.distance"));
 				const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 				ImGui::PushButtonRepeat(true);  // hold to keep moving
-				if (Theme::Button("Closer", ImVec2(half, 0))) {
+				if (Theme::Button(T("framed.closer"), ImVec2(half, 0))) {
 					act = FrameAction::Closer;
 				}
 				ImGui::SameLine();
-				if (Theme::Button("Further", ImVec2(half, 0))) {
+				if (Theme::Button(T("framed.further"), ImVec2(half, 0))) {
 					act = FrameAction::Further;
 				}
 				ImGui::PopButtonRepeat();
@@ -1146,21 +1156,21 @@ namespace Ui
 			// Change frame | Change picture
 			// Move         | Take down
 			ImGui::BeginDisabled(m.styleCount < 2);
-			if (Theme::Button("Change frame", big)) {
+			if (Theme::Button(T("framed.change_frame"), big)) {
 				g_choosingFrame = true;
 			}
 			ImGui::EndDisabled();
 			ImGui::SameLine();
-			if (Theme::Button("Change picture", big, true)) {
+			if (Theme::Button(T("framed.change_picture"), big, true)) {
 				act = FrameAction::ChangePicture;
 			}
 			ImGui::BeginDisabled(!m.canMove);
-			if (Theme::Button("Move", big)) {
+			if (Theme::Button(T("framed.move"), big)) {
 				act = FrameAction::Move;
 			}
 			ImGui::EndDisabled();
 			ImGui::SameLine();
-			if (Theme::Button("Take down", big)) {
+			if (Theme::Button(T("framed.take_down"), big)) {
 				act = FrameAction::TakeDown;
 			}
 		}
@@ -1191,9 +1201,10 @@ namespace Ui
 	void DrawPlacementHud(const PlacementHud& a_hud)
 	{
 		if (!Theme::IsModern()) {
-			char values[256];
-			std::snprintf(values, sizeof values, "%s  %s  %s  %s  Size %d%%  %s  Distance %+.2f", a_hud.frame, kDot, a_hud.shape, kDot, a_hud.sizePct, kDot, a_hud.distance);
-			DrawPlacementInfo(values, "Click: hang   \xC2\xB7   Wheel: size   \xC2\xB7   Shift+Wheel: frame   \xC2\xB7   Up/Down: distance   \xC2\xB7   Right-click / Esc: cancel");
+			char dist[32];
+			std::snprintf(dist, sizeof dist, "%+.2f", a_hud.distance);
+			const std::string values = Lang::F("hud.values", { { "frame", a_hud.frame }, { "shape", a_hud.shape }, { "size", std::to_string(a_hud.sizePct) + "%" }, { "distance", dist } });
+			DrawPlacementInfo(values.c_str(), T("hud.keys_wheel"));
 			return;
 		}
 		// smoked-glass bar: frame + shape on the left, size and distance as valueSz numbers, key caps below
@@ -1203,7 +1214,7 @@ namespace Ui
 		static const char* keysAll[] = { "LMB", "Wheel/Left/Right", "Shift+Wheel", "Up/Down", "RMB/Esc" };
 		static const char* keysArrows[] = { "LMB", "Left/Right", "Shift+Left/Right", "Up/Down", "RMB/Esc" };
 		static const char* keysWheel[] = { "LMB", "Wheel", "Shift+Wheel", "Up/Down", "RMB/Esc" };
-		static const char* labels[] = { "Hang", "Size", "Frame", "Distance", "Cancel" };
+		const char*        labels[] = { T("hud.hint_hang"), T("hud.hint_size"), T("hud.hint_frame"), T("hud.hint_distance"), T("hud.hint_cancel") };
 		const char* const* keys = a_hud.resizeWith == 1 ? keysArrows : a_hud.resizeWith == 2 ? keysWheel : keysAll;
 		const float        keysW = Theme::KeyHintsAt(dl, ImVec2(0, 0), keys, labels, 5, false);
 		const float        padX = S(26.0f), padY = S(18.0f);
@@ -1223,7 +1234,7 @@ namespace Ui
 		// left: what is being hung
 		const float  valueSz = body->FontSize * 1.25f, labelSz = body->FontSize * 0.78f;
 		const ImVec2 lp(a.x + padX, a.y + padY);
-		dl->AddText(body, labelSz, lp, Theme::Gold(), "HANGING");
+		dl->AddText(body, labelSz, lp, Theme::Gold(), T("hud.hanging"));
 		dl->AddText(body, valueSz, lp + ImVec2(0, labelSz + S(4.0f)), Theme::Cream(), a_hud.frame);
 		const float fw = body->CalcTextSizeA(valueSz, FLT_MAX, 0.0f, a_hud.frame).x;
 		dl->AddText(body, body->FontSize * 0.9f, lp + ImVec2(fw + S(12.0f), labelSz + S(4.0f) + (valueSz - body->FontSize * 0.9f) * 0.75f), Theme::Muted(), a_hud.shape);
@@ -1234,7 +1245,7 @@ namespace Ui
 		float x = b.x - padX;
 		for (int k = 1; k >= 0; --k) {
 			const char*  v = k == 0 ? sz : ds;
-			const char*  l = k == 0 ? "SIZE" : "DISTANCE";
+			const char*  l = k == 0 ? T("hud.size") : T("hud.distance");
 			const float  vw = body->CalcTextSizeA(valueSz, FLT_MAX, 0.0f, v).x, lw = body->CalcTextSizeA(labelSz, FLT_MAX, 0.0f, l).x;
 			const float  cw = (std::max)(vw, lw);
 			dl->AddText(body, labelSz, ImVec2(x - lw, a.y + padY), Theme::Muted(), l);
@@ -1282,12 +1293,12 @@ namespace Ui
 			}
 			ImGui::PushID(a_id);
 			bool changed = false;
-			if (Theme::Chip("On", *a_v) && !*a_v) {
+			if (Theme::Chip(T("common.on"), *a_v) && !*a_v) {
 				*a_v = true;
 				changed = true;
 			}
 			ImGui::SameLine(0.0f, S(6.0f));
-			if (Theme::Chip("Off", !*a_v) && *a_v) {
+			if (Theme::Chip(T("common.off"), !*a_v) && *a_v) {
 				*a_v = false;
 				changed = true;
 			}
@@ -1324,11 +1335,11 @@ namespace Ui
 			return r;
 		}
 		Theme::DrawChrome();
-		if (Theme::Header("Settings", "Saved to Hearthframe.ini") || (!m.waitingForKey && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+		if (Theme::Header(T("settings.title"), T("settings.subtitle")) || (!m.waitingForKey && ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
 			r.action = SettingsAction::Cancel;
 		}
 		// tabs
-		const char* tabs[] = { "Gallery", "Frames & hanging", "Notifications" };
+		const char* tabs[] = { T("settings.tab_gallery"), T("settings.tab_frames"), T("settings.tab_notifications") };
 		for (int t = 0; t < 3; ++t) {
 			if (t > 0) {
 				ImGui::SameLine(0.0f, S(8.0f));
@@ -1343,28 +1354,27 @@ namespace Ui
 		if (Theme::BeginParchment("##settings", ImVec2(Theme::DescriptionPane() ? -S(380.0f) : 0.0f, settingsH), true)) {
 			const float ctl = ImGui::GetContentRegionAvail().x - S(300.0f);
 			if (g_settingsTab == 0) {
-				Theme::SectionLabel("Pictures");
-				Row("Picture folder", "Where the gallery looks for pictures");
+				Theme::SectionLabel(T("settings.pictures"));
+				Row(T("settings.folder"), T("settings.folder_help"));
 				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(S(10.0f), S(10.0f)));
 				ImGui::SetNextItemWidth(ctl - S(126.0f));
 				ImGui::InputText("##folder", m.folder, sizeof m.folder);
 				ImGui::PopStyleVar();
 				ImGui::SameLine(0.0f, S(6.0f));
-				if (Theme::Button("Open", ImVec2(S(120.0f), S(40.0f)))) {
+				if (Theme::Button(T("settings.open"), Wide(T("settings.open"), 120.0f, S(40.0f)))) {
 					r.action = SettingsAction::OpenPictures;
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("Open the picture folder in Windows Explorer\n(type a new path in the box and press Save to change it)");
+					ImGui::SetTooltip("%s", T("settings.open_tip"));
 				}
-				Row("Include subfolders", "Also show pictures in folders inside the picture folder");
+				Row(T("settings.recursive"), T("settings.recursive_help"));
 				Toggle("recursive", &m.recursive);
 				Gap();
-				Theme::SectionLabel("Controls");
-				Row("Gallery key", "Opens the gallery (or the menu of the picture you look at)");
+				Theme::SectionLabel(T("settings.controls"));
+				Row(T("settings.key"), T("settings.key_help"));
 				{
-					char label[64];
-					std::snprintf(label, sizeof label, "%s", m.waitingForKey ? "Press a key...  (Esc cancels)" : m.keyName);
-					if (Theme::Button(label, ImVec2(S(m.waitingForKey ? 300.0f : 140.0f), S(40.0f)), m.waitingForKey) && !m.waitingForKey) {
+					const char* label = m.waitingForKey ? T("settings.press_key") : m.keyName;
+					if (Theme::Button(label, Wide(label, m.waitingForKey ? 300.0f : 140.0f, S(40.0f)), m.waitingForKey) && !m.waitingForKey) {
 						r.action = SettingsAction::ChangeKey;
 					}
 					if (m.keyWarning && *m.keyWarning) {
@@ -1373,32 +1383,35 @@ namespace Ui
 						Theme::TextColoredWrapped(Theme::Warning(), m.keyWarning);
 					}
 				}
-				Row("Mouse speed");
+				Row(T("settings.mouse_speed"));
 				Theme::SliderFloat("##mouse", &m.mouseSpeed, 0.2f, 5.0f, "%.1f x", ctl);
 				Gap();
-				Theme::SectionLabel("Look");
-				Row("Thumbnail size");
+				Theme::SectionLabel(T("settings.look"));
+				Row(T("settings.thumb_size"));
 				Theme::SliderIntEdit("##thumb", &m.thumbSize, 100, 320, "px", ctl);
-				Row("Interface size", "Size of all Hearthframe windows (Ctrl + wheel also works)");
+				Row(T("settings.ui_size"), T("settings.ui_size_help"));
 				Theme::SliderIntEdit("##ui", &m.uiScalePct, 60, 200, "%", ctl);
-				Row("Text size");
+				Row(T("settings.text_size"));
 				Theme::SliderIntEdit("##font", &m.fontSize, 12, 32, "px", ctl);
 			} else if (g_settingsTab == 1) {
-				Theme::SectionLabel("Hanging");
-				Row("Default frame", "Preselected in the Hang on Wall window (same position in each shape's list)");
+				Theme::SectionLabel(T("settings.hanging"));
+				Row(T("settings.default_frame"), T("settings.default_frame_help"));
 				{
-					const char* name = (m.landscapeStyles && m.defaultStyle < m.landscapeCount) ? m.landscapeStyles[m.defaultStyle] : "?";
-					Theme::SliderInt("##style", &m.defaultStyle, 0, (std::max)(0, m.landscapeCount - 1), name, ctl);
+					std::string name = (m.landscapeStyles && m.defaultStyle < m.landscapeCount) ? m.landscapeStyles[m.defaultStyle] : "?";
+					for (std::size_t at = 0; (at = name.find('%', at)) != std::string::npos; at += 2) {
+						name.insert(at, "%");  // the slider shows it as a format
+					}
+					Theme::SliderInt("##style", &m.defaultStyle, 0, (std::max)(0, m.landscapeCount - 1), name.c_str(), ctl);
 					ImGui::SetCursorPosX(ImGui::GetCursorPosX() + S(300.0f));
 					Theme::TextItalic("%s", m.defaultStyleOthers);
 				}
-				Row("Hang reach", "How far away the preview follows your aim");
-				Theme::SliderIntEdit("##reach", &m.placeReach, 500, 10000, "units", ctl);
-				Row("Examine reach", "How far away F8 / Activate can open a hung picture's menu");
-				Theme::SliderIntEdit("##examine", &m.examineReach, 100, 5000, "units", ctl);
-				Row("Resize with", "While hanging a picture: what changes its size and frame.\nArrows: Left / Right = size, Shift + Left / Right = frame.\nWheel: wheel = size, Shift + wheel = frame.\nWith \"Arrows only\" the wheel zooms the camera as usual.");
+				Row(T("settings.reach"), T("settings.reach_help"));
+				Theme::SliderIntEdit("##reach", &m.placeReach, 500, 10000, T("settings.units"), ctl);
+				Row(T("settings.examine"), T("settings.examine_help"));
+				Theme::SliderIntEdit("##examine", &m.examineReach, 100, 5000, T("settings.units"), ctl);
+				Row(T("settings.resize_with"), T("settings.resize_with_help"));
 				{
-					const char* opts[] = { "Wheel + arrows", "Arrows only", "Wheel only" };
+					const char* opts[] = { T("settings.resize_both"), T("settings.resize_arrows"), T("settings.resize_wheel") };
 					for (int k = 0; k < 3; ++k) {
 						if (k) {
 							ImGui::SameLine(0.0f, S(6.0f));
@@ -1411,8 +1424,8 @@ namespace Ui
 					}
 				}
 				Gap();
-				Theme::SectionLabel("Pictures on walls");
-				Row("Picture resolution", "Long side of the texture made for a hung picture. Applies to pictures you hang from now on.");
+				Theme::SectionLabel(T("settings.on_walls"));
+				Row(T("settings.resolution"), T("settings.resolution_help"));
 				{
 					const int vals[] = { 512, 1024, 2048, 4096 };
 					for (int k = 0; k < 4; ++k) {
@@ -1429,32 +1442,32 @@ namespace Ui
 					}
 				}
 				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + S(300.0f));
-				Theme::TextItalic("Higher is sharper up close; each step uses 4x the video memory per picture.");
-				Row("Clean up unused textures", "Deletes converted pictures nothing in the current save uses");
+				Theme::TextItalic("%s", T("settings.resolution_note"));
+				Row(T("settings.cleanup"), T("settings.cleanup_help"));
 				Toggle("cleanup", &m.cleanUp);
 			} else {
-				Theme::SectionLabel("Messages in the top-left corner");
-				Row("All notifications", "Master switch");
+				Theme::SectionLabel(T("settings.messages"));
+				Row(T("settings.note_all"), T("settings.note_all_help"));
 				Toggle("all", &m.notifications);
 				ImGui::BeginDisabled(!m.notifications);
-				Row("Size while hanging", "\"Size: 110%\"");
+				Row(T("settings.note_size"), T("settings.note_size_help"));
 				Toggle("size", &m.showSize);
-				Row("Distance while hanging", "\"Distance from wall: +0.50\"");
+				Row(T("settings.note_distance"), T("settings.note_distance_help"));
 				Toggle("dist", &m.showDistance);
-				Row("Frame name while hanging", "\"Frame: Rustic Dark Oak\"");
+				Row(T("settings.note_frame"), T("settings.note_frame_help"));
 				Toggle("frame", &m.showFrameName);
-				Row("How-to when hanging starts");
+				Row(T("settings.note_help"));
 				Toggle("help", &m.showPlacementHelp);
-				Row("Confirmations", "Picture hung / taken down / hanging cancelled");
+				Row(T("settings.note_confirm"), T("settings.note_confirm_help"));
 				Toggle("confirm", &m.showConfirmations);
-				Row("Placement warnings", "Can't hang it here (floor, too far...)");
+				Row(T("settings.note_warn"), T("settings.note_warn_help"));
 				Toggle("warn", &m.showPlacementWarnings);
-				Row("Errors", "Something went wrong - best left on");
+				Row(T("settings.note_errors"), T("settings.note_errors_help"));
 				Toggle("errors", &m.showErrors);
 				ImGui::EndDisabled();
 				Gap();
-				Theme::SectionLabel("While hanging");
-				Row("Info line at the bottom", "Frame, shape, size and distance, plus the keys");
+				Theme::SectionLabel(T("settings.while_hanging"));
+				Row(T("settings.info_line"), T("settings.info_line_help"));
 				Toggle("info", &m.placementInfo);
 			}
 		}
@@ -1462,25 +1475,23 @@ namespace Ui
 		if (Theme::DescriptionPane()) {  // what the hovered setting does
 			ImGui::SameLine(0.0f, S(28.0f));
 			ImGui::BeginChild("##desc", ImVec2(0, settingsH));
-			static const char* blurbs[] = { "Where your pictures come from, the key that opens Hearthframe and how its windows look.",
-				"How pictures are hung on walls: the default frame, how far you can reach and how big the textures are.",
-				"Which messages Hearthframe shows in the corner of the screen while you play." };
-			static const char* titles[] = { "Gallery", "Frames & hanging", "Notifications" };
+			const char* blurbs[] = { T("settings.blurb_gallery"), T("settings.blurb_frames"), T("settings.blurb_notifications") };
+			const char* titles[] = { T("settings.tab_gallery"), T("settings.tab_frames"), T("settings.tab_notifications") };
 			Theme::DrawDescription(titles[g_settingsTab], blurbs[g_settingsTab]);
 			ImGui::EndChild();
 		}
 		ImGui::Dummy(ImVec2(0, S(6.0f)));
-		if (Theme::Button("Reset this tab", ImVec2(S(200.0f), S(52.0f)))) {
+		if (Theme::Button(T("settings.reset_tab"), Wide(T("settings.reset_tab"), 200.0f, S(52.0f)))) {
 			r = { SettingsAction::ResetTab, g_settingsTab };
 		}
 		const float bw = S(180.0f);
 		ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - bw * 2 - ImGui::GetStyle().ItemSpacing.x);
-		if (Theme::Button("Cancel", ImVec2(bw, S(52.0f)))) {
+		if (Theme::Button(T("common.cancel"), ImVec2(bw, S(52.0f)))) {
 			r.action = SettingsAction::Cancel;
 		}
 		ImGui::SameLine();
 		ImGui::BeginDisabled(m.error != nullptr);
-		if (Theme::Button("Save", ImVec2(bw, S(52.0f)), true)) {
+		if (Theme::Button(T("common.save"), ImVec2(bw, S(52.0f)), true)) {
 			r.action = SettingsAction::Save;
 		}
 		ImGui::EndDisabled();

@@ -24,6 +24,7 @@
 #include <imgui.h>
 
 #include <functional>
+#include <string>
 
 namespace Theme
 {
@@ -40,6 +41,10 @@ namespace Theme
 		const char* uiRegular = nullptr;   // Inter Regular: body text
 		const char* uiSemiBold = nullptr;  // Inter SemiBold: labels, names
 		const char* uiItalic = nullptr;    // Inter Italic
+		// translations (Lang): which letters to load, and a font the language file brings (CJK)
+		const ImWchar* rangesText = nullptr;   // text-sized fonts: Latin, Greek, Cyrillic + the translation's letters
+		const ImWchar* rangesTitle = nullptr;  // big title font: Latin + the translation's letters only (keeps the atlas small)
+		const char*    extra = nullptr;        // merged into every font for the letters the others lack
 	};
 
 	// ---- styles ("looks"): call SetStyle before Setup
@@ -131,6 +136,8 @@ namespace Theme
 	void  PictureCard(ImDrawList* a_dl, const ImVec2& a_pos, float a_cell, ImTextureID a_tex, float a_w, float a_h,
 		 const char* a_name, const char* a_placeholder, bool a_hovered, const char* a_detail = nullptr);
 	void EndParchment();
+	void PopChar(std::string& a_s);  // drops the last whole UTF-8 character (for shortening text with "...")
+
 	void SectionLabel(const char* a_text);  // small-caps label with a rule under it (inside parchment)
 
 	// ---- controls

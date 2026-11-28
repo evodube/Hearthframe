@@ -16,6 +16,7 @@
 
 #include "Dds.h"
 #include "Frames.h"
+#include "Lang.h"
 
 namespace fs = std::filesystem;
 
@@ -468,7 +469,7 @@ namespace Wall
 					SKSE::GetTaskInterface()->AddTask([a_dds] { ApplyToAllUsing(a_dds); });  // queues the frames using it
 				} else {
 					spdlog::error("Could not convert {}: {}", ToUtf8(a_picture), err);
-					Notify(Note::Error, "Hearthframe: could not convert that picture (see Hearthframe.log)");
+					Notify(Note::Error, T("note.err_convert"));
 				}
 			}).detach();
 		}
@@ -547,17 +548,17 @@ namespace Wall
 		{
 			const auto hit = RaycastFromCamera(g_settings.maxDistance);
 			if (!hit) {
-				a_whyNot = "Nothing in reach - aim at a wall closer to you";
+				a_whyNot = T("note.warn_too_far");
 				return std::nullopt;
 			}
 			if (hit->ref && hit->ref != a_ignore && hit->ref->Is(RE::FormType::ActorCharacter)) {
-				a_whyNot = "You can't hang a picture on someone";
+				a_whyNot = T("note.warn_on_someone");
 				return std::nullopt;
 			}
 			const auto& nrm = hit->normal;
 			const float nlen = std::sqrt(nrm.x * nrm.x + nrm.y * nrm.y);
 			if (std::fabs(nrm.z) > 0.6f || nlen < 0.3f) {
-				a_whyNot = "That's not a wall - aim at a vertical surface";
+				a_whyNot = T("note.warn_not_wall");
 				return std::nullopt;
 			}
 			Pose pose;
@@ -707,7 +708,7 @@ namespace Wall
 					spdlog::info("Placement cancelled: the player changed cells");
 					DeletePreview();
 					CancelPlacement(false);
-					Notify(Note::Confirm, "Hanging cancelled - you left the area");
+					Notify(Note::Confirm, T("note.cancel_left_area"));
 					return;
 				}
 			}
@@ -784,7 +785,7 @@ namespace Wall
 			const char* why = nullptr;
 			const auto  pose = ComputePose(why, pl->moving.get().get(), pl->offset);
 			if (!pose) {
-				Notify(Note::Warning, why ? why : "Can't hang the picture here");
+				Notify(Note::Warning, why ? why : T("note.warn_cant_hang"));
 				return;
 			}
 			auto* base = FrameForm(pl->shape, pl->style);
@@ -792,7 +793,7 @@ namespace Wall
 			if (!base || !player) {
 				spdlog::error("Frame form for {} {} not available (form id {:08X})", Frames::kShapes[pl->shape].name,
 					Frames::StyleName(pl->shape, pl->style), g_frameForms[Frames::Index(pl->shape, pl->style)]);
-				Notify(Note::Error, "Hearthframe: frame record missing - is Hearthframe.esp enabled?");
+				Notify(Note::Error, T("note.err_no_esp"));
 				return;
 			}
 			const RE::NiPoint3 angle{ 0.0f, 0.0f, AngleZ(*pose) };
@@ -803,7 +804,7 @@ namespace Wall
 				SetRefScale(ref.get(), pl->scale);
 			}
 			if (!ref) {
-				Notify(Note::Error, "Hearthframe: could not place the frame here");
+				Notify(Note::Error, T("note.err_place"));
 				spdlog::error("CreateReferenceAtLocation failed");
 				return;
 			}
@@ -829,7 +830,7 @@ namespace Wall
 			DeletePreview();
 			CancelPlacement(false);
 			CleanupUnusedTextures();  // e.g. the old texture of a moved frame, or other shapes tried while aiming
-			Notify(Note::Confirm, "Picture hung");
+			Notify(Note::Confirm, T("note.hung"));
 		}
 
 		// Hands a frame to the UI (frame menu). Any thread.
@@ -1376,11 +1377,7 @@ namespace Wall
 		// Start converting right away so the texture is usually ready by the time the frame is hung.
 		EnsureTexture(DdsGamePath(a_picture, shape), a_picture, shape);
 		g_placing = true;
-		static const char* const help[] = {
-			"Aim at a wall, left-click to hang. Wheel or Left/Right: size, Shift + wheel or Left/Right: frame, Up/Down: distance from wall. Right-click/Esc cancels.",
-			"Aim at a wall, left-click to hang. Left/Right: size, Shift+Left/Right: frame, Up/Down: distance from wall. Right-click/Esc cancels.",
-			"Aim at a wall, left-click to hang. Wheel: size, Shift+wheel: frame, Up/Down: distance from wall. Right-click/Esc cancels.",
-		};
+		const char* const help[] = { T("note.help_both"), T("note.help_arrows"), T("note.help_wheel") };
 		Notify(Note::Help, help[std::clamp(g_settings.resizeWith, 0, 2)]);
 	}
 
@@ -1395,8 +1392,8 @@ namespace Wall
 		if (!g_placement) {
 			return false;
 		}
-		a_out.frame = Frames::StyleName(g_placement->shape, g_placement->style);
-		a_out.shape = Frames::kShapes[Frames::ClampShape(g_placement->shape)].name;
+		a_out.frame = Lang::FrameName(Frames::StyleName(g_placement->shape, g_placement->style));  // shown on screen: translated
+		a_out.shape = Lang::ShapeName(Frames::kShapes[Frames::ClampShape(g_placement->shape)].name);
 		a_out.scale = g_placement->scale;
 		a_out.distance = g_placement->offset - kDefaultOffset;
 		return true;
@@ -1433,7 +1430,7 @@ namespace Wall
 			sc = std::clamp(std::round((sc + 0.1f * a_steps) * 10.0f) / 10.0f, kMinScale, kMaxScale);
 			scale = sc;
 		}
-		Notify(Note::Size, fmt::format("Size: {:.0f}%", scale * 100.0f));
+		Notify(Note::Size, Lang::F("note.size", { { "size", fmt::format("{:.0f}%", scale * 100.0f) } }));
 	}
 
 	void AdjustOffset(int a_steps)
@@ -1448,7 +1445,7 @@ namespace Wall
 			o = std::clamp(o + 0.25f * a_steps, kMinOffset, kMaxOffset);
 			offset = o;
 		}
-		Notify(Note::Distance, fmt::format("Distance from wall: {:+.2f}", offset - kDefaultOffset));
+		Notify(Note::Distance, Lang::F("note.distance", { { "distance", fmt::format("{:+.2f}", offset - kDefaultOffset) } }));
 	}
 
 	void NudgeFrame(RE::ObjectRefHandle a_ref, float a_distance)
@@ -1518,10 +1515,10 @@ namespace Wall
 				const std::string parentName = loc ? NameOf(loc->parentLoc) : std::string();
 				const std::string worldName = NameOf(ref->GetWorldspace());
 				if (info.interior) {
-					info.place = !cellName.empty() ? cellName : (!locName.empty() ? locName : "Unnamed interior");
+					info.place = !cellName.empty() ? cellName : (!locName.empty() ? locName : T("place.unnamed_interior"));
 					info.region = !locName.empty() && locName != info.place ? locName : parentName;
 				} else {
-					info.place = !locName.empty() ? locName : (!cellName.empty() ? cellName : (!worldName.empty() ? worldName : "Wilderness"));
+					info.place = !locName.empty() ? locName : (!cellName.empty() ? cellName : (!worldName.empty() ? worldName : T("place.wilderness")));
 					info.region = !parentName.empty() ? parentName : (worldName != info.place ? worldName : std::string());
 				}
 				out.push_back(std::move(info));
@@ -1537,7 +1534,7 @@ namespace Wall
 				auto* cell = ref->GetParentCell();
 				auto* loc = cell ? cell->GetLocation() : nullptr;
 				info.interior = cell ? cell->IsInteriorCell() : false;
-				info.place = !NameOf(cell).empty() ? NameOf(cell) : (!NameOf(loc).empty() ? NameOf(loc) : (!NameOf(ref->GetWorldspace()).empty() ? NameOf(ref->GetWorldspace()) : "Unknown place"));
+				info.place = !NameOf(cell).empty() ? NameOf(cell) : (!NameOf(loc).empty() ? NameOf(loc) : (!NameOf(ref->GetWorldspace()).empty() ? NameOf(ref->GetWorldspace()) : T("place.unknown")));
 				info.region = loc && NameOf(loc) != info.place ? NameOf(loc) : (loc ? NameOf(loc->parentLoc) : std::string());
 				spdlog::info("Placed list: stray frame {:08X} ({} {}) in {}", ref->GetFormID(), Frames::kShapes[info.shape].name,
 					Frames::StyleName(info.shape, info.style), info.place);
@@ -1559,7 +1556,7 @@ namespace Wall
 				DeleteFrameRef(ref, "stray frame removed");
 			}
 			spdlog::info("Removed {} stray frame(s)", strays.size());
-			Notify(Note::Confirm, fmt::format("Removed {} stray frame{}", strays.size(), strays.size() == 1 ? "" : "s"));
+			Notify(Note::Confirm, Lang::Plural("note.strays_removed", static_cast<long long>(strays.size())));
 		});
 	}
 
@@ -1600,7 +1597,7 @@ namespace Wall
 			st = ((st + a_delta) % n + n) % n;
 			name = Frames::StyleName(g_placement->shape, st);
 		}
-		Notify(Note::FrameName, fmt::format("Frame: {}", name));
+		Notify(Note::FrameName, Lang::F("note.frame", { { "frame", Lang::FrameName(name.c_str()) } }));
 	}
 
 	void RequestExamine(std::function<void()> a_otherwise)
@@ -1642,7 +1639,7 @@ namespace Wall
 			});
 		}
 		if (was && a_notify) {
-			Notify(Note::Confirm, "Hanging cancelled");
+			Notify(Note::Confirm, T("note.cancelled"));
 		}
 	}
 
@@ -1668,7 +1665,7 @@ namespace Wall
 			spdlog::info("Removed frame {:08X}", ref->GetFormID());
 			DeleteFrameRef(ref.get());
 			CleanupUnusedTextures();
-			Notify(Note::Confirm, "Picture taken down");
+			Notify(Note::Confirm, T("note.taken_down"));
 		});
 	}
 
@@ -1742,7 +1739,7 @@ namespace Wall
 			}
 			auto* base = FrameForm(shape, style);
 			if (!base) {
-				Notify(Note::Error, "Hearthframe: frame record missing - is Hearthframe.esp enabled?");
+				Notify(Note::Error, T("note.err_no_esp"));
 				return;
 			}
 			// New frame in exactly the same spot: position, angle (incl. any tilt), scale, cell.
@@ -1755,7 +1752,7 @@ namespace Wall
 				base, pos, angle, cell, world, nullptr, nullptr, RE::ObjectRefHandle(), true, true);
 			auto ref = handle.get();
 			if (!ref) {
-				Notify(Note::Error, "Hearthframe: could not change the frame");
+				Notify(Note::Error, T("note.err_change"));
 				spdlog::error("ChangeFrame: CreateReferenceAtLocation failed");
 				return;
 			}

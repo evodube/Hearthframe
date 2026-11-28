@@ -73,6 +73,13 @@ No other mods are needed: no SkyUI, MCM or other masters beyond `Skyrim.esm`. Th
 - Gallery key picker (ignores Tab / Alt / Ctrl / Shift / Win / Enter, cancels on Alt+Tab, warns about keys the game already uses)
 - Per-type **notification** switches and an on-screen placement info line
 
+### Translations
+- Every text Hearthframe shows comes from a language file: `Data/SKSE/Plugins/Hearthframe/Lang/<language>.json`,
+  picked by the game's own language (`sLanguage` in Skyrim.ini) or forced with `sLanguage` in `Hearthframe.ini`.
+  English is built in; anything a translation leaves out stays English.
+- A translation is one JSON file - no DLL patching. See [`Lang/TRANSLATING.txt`](Lang/TRANSLATING.txt).
+- Latin, Greek and Cyrillic work out of the box; Chinese, Japanese and Korean translations ship their own font (`_font`).
+
 ---
 
 ## Installation
@@ -102,6 +109,7 @@ Data/
     └── Hearthframe/
         ├── Fonts/                      Cinzel and Inter (+ OFL licenses)
         ├── FramePreviews/              frame pictures for the frame pickers
+        ├── Lang/                       english.json (translation template) + TRANSLATING.txt
         ├── LICENSE.txt                 GNU GPL v3
         └── README.txt                  copyright, license and source link
 ```
@@ -123,7 +131,7 @@ Everything can be changed in game, but [`Hearthframe.ini`](Hearthframe.ini) is d
 
 | Section | Keys |
 |---|---|
-| `[General]` | `sFolder`, `iToggleKey`, `bRecursive`, `iThumbnailSize`, `iGalleryFolder`, `fFontSize`, `fUIScale`, `fMouseSpeed` |
+| `[General]` | `sFolder`, `iToggleKey`, `bRecursive`, `iThumbnailSize`, `iGalleryFolder`, `fFontSize`, `fUIScale`, `fMouseSpeed`, `sLanguage` |
 | `[Frames]` | `iPictureResolution`, `iDefaultFrameStyle`, `fPlaceReach`, `fExamineReach`, `bCleanUpTextures`, `iResizeWith` |
 | `[Notifications]` | `bNotifications`, `bShowSize`, `bShowDistance`, `bShowFrameName`, `bShowPlacementHelp`, `bShowConfirmations`, `bShowPlacementWarnings`, `bShowErrors`, `bShowPlacementInfo` |
 | `[Debug]` | `bHookPresent`, `bInputSink` (troubleshooting switches) |
@@ -148,7 +156,7 @@ cmake --build build --config Release
 
 - Visual Studio 2022, CMake 3.24+, [vcpkg](https://github.com/microsoft/vcpkg)
 - [CommonLibSSE-NG](https://github.com/alandtse/CommonLibVR/tree/ng) (the maintained `ng` branch, C++23) as a git submodule in `extern/`
-- vcpkg packages (see [`vcpkg.json`](vcpkg.json)): fmt, spdlog, rapidcsv, directxtk, xbyak, imgui 1.90 (dx11), stb
+- vcpkg packages (see [`vcpkg.json`](vcpkg.json)): fmt, spdlog, rapidcsv, directxtk, xbyak, nlohmann-json, imgui 1.90 (dx11), stb
 
 The frame meshes and textures are **not** in this repository. They ship in the release archive only.
 
@@ -161,10 +169,13 @@ The frame meshes and textures are **not** in this repository. They ship in the r
 | `src/Ui.cpp`, `src/Theme.cpp` | ImGui screens and the parchment / wood look |
 | `src/Wall.cpp` | Hanging frames: placement, frame menu, co-save, cleanup |
 | `src/Dds.cpp` | Picture → DDS (BC1 + mipmaps) conversion |
+| `src/Lang.cpp`, `src/Strings.inc` | Translations: the built-in English text (`Strings.inc`) and the language file loader |
 | `src/Risa.cpp` | Optional Risa's All In One Menu launcher integration (`extern/risa/RisaMenuIntegrationAPI.h`, by Risa, included with permission) |
 | `src/Frames.h` | Frame list (generated) |
 | `tools/catalog.py` | Frame catalog: source mesh → shape and style name |
 | `tools/make_esp.py` | Generates `Hearthframe.esp` and `src/Frames.h` from the catalog (`python tools/make_esp.py tools/frames.json`) |
+| `tools/make_lang.py` | Writes `Lang/english.json` from `src/Strings.inc` (CI checks it's current); `--report <file>` checks a translation |
+| `Lang/` | `english.json` translation template and `TRANSLATING.txt` |
 | `tools/frames.json` | Measured object bounds for each frame |
 | `tools/nif/` | NIF helpers used to convert the frame meshes to SSE format |
 

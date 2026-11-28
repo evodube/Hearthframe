@@ -24,6 +24,10 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Check translation files
+        shell: pwsh
+        run: python tools/make_lang.py --check   # Lang/english.json must match src/Strings.inc
+
       - name: Restore vcpkg binary cache
         uses: actions/cache@v4
         with:
@@ -96,6 +100,8 @@ jobs:
           Copy-Item Hearthframe.esp "$out/Data/"
           Copy-Item LICENSE.txt "$out/Data/SKSE/Plugins/Hearthframe/"   # GPL-3.0: the full license ships with the mod
           Copy-Item assets/README.txt "$out/Data/SKSE/Plugins/Hearthframe/"
+          New-Item -ItemType Directory -Force -Path "$out/Data/SKSE/Plugins/Hearthframe/Lang" | Out-Null
+          Copy-Item Lang/english.json, Lang/TRANSLATING.txt "$out/Data/SKSE/Plugins/Hearthframe/Lang/"   # template for translators
           Get-ChildItem -Recurse $out | Format-Table FullName, Length
 
       - name: Publish package to dist branch
