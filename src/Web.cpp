@@ -14,6 +14,8 @@
 
 #include "Web.h"
 
+#include "GameCursor.h"
+
 #include "magelight/MagelightUI_API.h"  // Magelight UI's public API (MIT, src/magelight/LICENSE-MagelightUI.txt)
 
 namespace fs = std::filesystem;
@@ -228,22 +230,26 @@ namespace Web
 		if (Host(2900)) {
 			g_api->SetViewSounds(g_view, "open", "close");  // (the game's own menu sounds)
 		}
-		// the game's own arrow (a drawing of the vanilla cursor) instead of Magelight's
+		// The cursor the game shows (its Interface\cursormenu.swf: a cursor mod's, read on the spot, or the vanilla one the
+		// page ships a drawing of) instead of Magelight's arrow, as in Hearthsworn's ledger; the I-beam stays over text fields.
 		if (Host(3100) && g_api->QueryCapability("cursor") == 1) {
-			ML::CursorDesc cd{};
+			GameCursor::Found gc;
+			const bool        own = GameCursor::Read(gc);
+			ML::CursorDesc    cd{};
 			cd.size = sizeof(cd);
-			cd.hotspotX = 1.0f;
-			cd.hotspotY = 1.0f;
-			cd.height = 58.0f;
+			cd.hotspotX = own ? gc.hotX : 1.0f;
+			cd.hotspotY = own ? gc.hotY : 1.0f;
+			cd.height = own ? gc.height : 58.0f;  // (vanilla: 42 px in a 640x480 movie, placed at 0.62)
 			cd.pressShrink = true;
 			for (const auto state : { ML::kCursorArrow, ML::kCursorPointer }) {
 				cd.state = state;
-				cd.imagePath = "img/cursor.png";
+				cd.imagePath = !own ? "img/cursor.png" : state == ML::kCursorPointer ? gc.pointer.c_str() : gc.arrow.c_str();
 				if (g_api->SetViewCursor(g_view, &cd) != ML::Result::Ok) {
-					spdlog::info("Magelight: the cursor picture wasn't taken ({}): Magelight's arrow", g_api->GetLastErrorMessage(g_mod));
+					spdlog::info("Magelight: the game's cursor wasn't taken ({}): Magelight's arrow", g_api->GetLastErrorMessage(g_mod));
 					break;
 				}
 			}
+			spdlog::info("Magelight: the cursor is {}", own ? "the cursor mod's (from cursormenu.swf)" : "the game's arrow");
 		}
 		if (const std::string hud = PagePath(L"hud"); !hud.empty()) {
 			g_hudView = MakeView("hud", hud, true);

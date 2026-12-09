@@ -22,12 +22,16 @@ find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
 add_commonlibsse_plugin(${PROJECT_NAME}
     AUTHOR "evodube"
     USE_ADDRESS_LIBRARY
-    SOURCES src/main.cpp src/Gallery.cpp src/Wall.cpp src/Dds.cpp src/Theme.cpp src/Ui.cpp src/Risa.cpp src/Hub.cpp src/Lang.cpp src/Web.cpp)
+    SOURCES src/main.cpp src/Gallery.cpp src/Wall.cpp src/Dds.cpp src/Theme.cpp src/Ui.cpp src/Risa.cpp src/Hub.cpp src/Lang.cpp src/Web.cpp src/GameCursor.cpp)
+
+# (after add_commonlibsse_plugin: FindZLIB's regexes leave CMAKE_MATCH_* behind, which CommonLib's version parsing
+# would read as the plugin version's fourth number)
+find_package(ZLIB REQUIRED)
 
 target_include_directories(${PROJECT_NAME} PRIVATE src extern/risa extern/hearthhub ${STB_INCLUDE_DIRS})  # RisaMenuIntegrationAPI.h, HearthhubAPI.h
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui nlohmann_json::nlohmann_json d3d11 dxgi dinput8 dxguid windowscodecs ole32 shell32 uuid)
+target_link_libraries(${PROJECT_NAME} PRIVATE imgui::imgui nlohmann_json::nlohmann_json ZLIB::ZLIB d3d11 dxgi dinput8 dxguid windowscodecs ole32 shell32 uuid)
 
 if (MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /permissive- /Zc:preprocessor)

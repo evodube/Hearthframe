@@ -1,0 +1,34 @@
+// Hearthframe - an in-game picture gallery and wall frames for Skyrim Special Edition
+// Copyright (C) 2026 evodube
+//
+// This program is free software: you can redistribute it and/or modify it under the terms of the
+// GNU General Public License as published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+// even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+// General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License along with this program (LICENSE.txt).
+// If not, see <https://www.gnu.org/licenses/>.
+
+#pragma once
+
+// The cursor the game itself shows, for the Magelight pages: read from the Interface\cursormenu.swf the game loads (a
+// cursor mod's loose file; MO2's virtual Data folder included). A cursor drawn from pictures (most cursor mods) is
+// put together and saved as two PNGs under Data\Magelight\Hearthframe\img: the arrow, and the pointer over something
+// clickable (its overlay pieces, a glow or a gem, fully lit; half lit on the arrow). Nothing is copied into the mod's
+// download: each player's own cursor is read on their own machine. The vanilla cursor (vector art in the game's BSA)
+// isn't read: the page ships a drawing of it.
+namespace GameCursor
+{
+	struct Found
+	{
+		std::string arrow, pointer;  // paths for Magelight, relative to Data\Magelight\Hearthframe\ ("img/...")
+		float       hotX = 0.0f, hotY = 0.0f;  // the pointing pixel, in image pixels
+		float       height = 0.0f;             // drawn height at 1080p, as the game draws it
+	};
+
+	// Main thread or any: false when there's no loose cursormenu.swf, or it draws its cursor some other way.
+	bool Read(Found& a_out);
+}

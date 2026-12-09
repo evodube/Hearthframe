@@ -18,7 +18,8 @@
         "dx11-binding"
       ]
     },
-    "stb"
+    "stb",
+    "zlib"
   ],
   "overrides": [
     {
