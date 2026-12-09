@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hearthframe</title>
+<!-- Hearthframe - an in-game picture gallery and wall frames for Skyrim Special Edition. GPL-3.0 (LICENSE.txt).
+     Every Hearthframe window as one page drawn by Magelight UI: the gallery, the picture viewer, Hang on Wall, Rename,
+     Placed Pictures, Settings and the frame menu. Hearthframe.dll sends what to show (window.hf*(json), src/Gallery.cpp)
+     and the page answers with magelight.send('hf', json). The Dear Diary look. -->
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<div id="backdrop"></div>
+<div id="stage">
+	<div id="win" class="page">
+		<header class="top" id="top"></header>
+		<div class="tools" id="tools"></div>
+		<div class="tabs" id="tabs"></div>
+		<div id="body">
+			<div class="panel" id="grid"><div id="gridNote"></div><div id="gridInner"></div></div>
+			<div id="viewer" class="hidden"></div>
+			<div id="setpane" class="hidden"></div>
+		</div>
+		<div class="foot" id="foot"></div>
+	</div>
+	<div id="fmenu" class="page"></div>
+	<div id="strip" class="page"></div>
+	<div id="dlg" class="hidden"></div>
+	<div id="ctx" class="hidden"></div>
+</div>
+<script src="gallery.js"></script>
+</body>
+</html>

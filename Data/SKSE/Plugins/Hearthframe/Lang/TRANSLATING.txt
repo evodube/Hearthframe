@@ -1,0 +1,64 @@
+Translating Hearthframe
+=======================
+
+Everything Hearthframe shows (its windows, buttons, tooltips, frame names and the messages in the
+top-left corner) comes from a language file. No programming, no rebuilding the DLL.
+
+1. Copy english.json and name the copy after your language, the same word the game uses for
+   sLanguage in Skyrim.ini, in lower case:
+
+     french.json   german.json   italian.json   spanish.json   polish.json   russian.json
+     czech.json    japanese.json  chinese.json  ...
+
+2. Translate the text on the right of each line. Never change the part on the left (the key):
+
+     "gallery.refresh": "Refresh",          <- original
+     "gallery.refresh": "Actualiser",       <- translated
+
+3. Save the file as UTF-8 (Notepad: Save As -> Encoding: UTF-8). Notepad's "Unicode" works too.
+
+4. Put it in Data\SKSE\Plugins\Hearthframe\Lang\ - for Mod Organizer 2, as its own mod:
+
+     Hearthframe - French\SKSE\Plugins\Hearthframe\Lang\french.json
+
+   Hearthframe picks the file matching the game's language by itself. To force one (for example a
+   French translation on an English game), set sLanguage=french in Hearthframe.ini.
+
+
+Rules
+-----
+- {words in braces} are filled in by the game: {n}, {shape}, {frame}, {folder}... Keep them exactly
+  as they are (same spelling, in braces), but you can move them anywhere in the sentence:
+      "gallery.empty_tab.text": "No {shape} pictures in this folder."
+      "gallery.empty_tab.text": "Aucune image {shape} dans ce dossier."
+- Lines ending in .one / .other are the singular and plural of the same sentence ({n} = 1 or more).
+- \n starts a new line. \" is a quotation mark inside the text.
+- A line you leave out, or leave empty (""), stays in English. So a half-finished translation
+  works, and your file keeps working when a new version adds lines.
+- Lines starting with "frame." are the names of the picture frames. "key." lines are the key caps
+  in the hints at the bottom of the windows (LMB = left mouse button).
+- _language, _author, _hearthframe (the version the file was made for) and _font are information
+  lines; fill in _language and _author.
+
+Chinese, Japanese, Korean (and other scripts)
+---------------------------------------------
+Hearthframe's own fonts cover Latin, Greek and Cyrillic. For other scripts, ship a font with your
+translation and name it in _font:
+
+     "_font": "NotoSansSC-Regular.ttf",
+
+and put the .ttf (or .otf) next to your .json. Its letters are merged into every Hearthframe font.
+Only the characters your translation actually uses are loaded, so the size of the font doesn't
+matter. Check the font's license allows redistribution (Noto fonts: SIL Open Font License).
+
+Checking your file
+------------------
+After starting the game, open Documents\My Games\Skyrim Special Edition\SKSE\Hearthframe.log.
+Lines starting with "Lang:" say which file was loaded, how many lines it translates, which keys
+are still English, and the line and column of any typo (a missing comma or quote).
+
+If you have Python, tools\make_lang.py from the source code checks a file without the game:
+     python tools/make_lang.py --report Lang/french.json
+
+The item names in Hearthframe.esp (the frames as world objects) are translated the usual way, with
+xTranslator.
