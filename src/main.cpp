@@ -192,6 +192,7 @@ namespace
 		} else {
 			spdlog::error("Some frame records are missing - is the new Hearthframe.esp installed and enabled?");
 		}
+		Gallery::StartWeb();  // Magelight UI's pages, if it's installed (it wants its mods by kDataLoaded)
 		spdlog::info("Setup finished");
 	}
 

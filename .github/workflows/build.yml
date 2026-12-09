@@ -102,6 +102,8 @@ jobs:
           Copy-Item assets/README.txt "$out/Data/SKSE/Plugins/Hearthframe/"
           New-Item -ItemType Directory -Force -Path "$out/Data/SKSE/Plugins/Hearthframe/Lang" | Out-Null
           Copy-Item Lang/english.json, Lang/TRANSLATING.txt "$out/Data/SKSE/Plugins/Hearthframe/Lang/"   # template for translators
+          # the Magelight UI pages (used when Magelight UI is installed): the gallery and the hanging bar, their fonts and cursor
+          Copy-Item -Recurse assets/magelight "$out/Data/Magelight"
           Get-ChildItem -Recurse $out | Format-Table FullName, Length
 
       - name: Publish package to dist branch

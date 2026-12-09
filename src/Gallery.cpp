@@ -19,6 +19,10 @@
 #include "Lang.h"
 #include "Ui.h"
 #include "Wall.h"
+#include "Web.h"
+
+#include <nlohmann/json.hpp>
+#include <set>
 
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include <imgui.h>
@@ -66,6 +70,7 @@ namespace Gallery
 			float         mouseSpeed = 1.0f;
 			float         uiScale = 1.0f;  // extra UI scale on top of the automatic screen-height scale
 			bool          placementInfo = true;  // size / distance / frame line at the bottom while hanging
+			bool          magelight = true;      // the windows as Magelight UI pages when it's installed (bMagelight)
 		} cfg;
 
 		DebugSwitches dbg;
@@ -104,6 +109,8 @@ namespace Gallery
 			std::string               error;                 // why it couldn't be read
 			int                       loadedDim = 0;         // long side the thumbnail was made at
 			std::uint64_t             lastSeen = 0;          // frame the card was last on screen
+			std::uint32_t             img = 0;               // the thumbnail handed to the Magelight page (0: none)
+			std::string               url;                   // its URL there
 		};
 		std::uint64_t g_frame = 0;            // UI frames drawn
 		constexpr int kMaxThumbs = 240;       // thumbnails kept in video memory; older off-screen ones are freed
@@ -174,6 +181,8 @@ namespace Gallery
 		ID3D11ShaderResourceView* fullSrv = nullptr;
 		int                       fullW = 0, fullH = 0;
 		bool                      fullFailed = false;
+		std::uint32_t             fullImg = 0;  // the viewer's picture on the Magelight page
+		std::string               fullUrl;
 
 		enum class UiMode
 		{
@@ -203,12 +212,16 @@ namespace Gallery
 			ID3D11ShaderResourceView* srv = nullptr;
 			int                       w = 0, h = 0;
 			bool                      loading = false, missing = false;
+			std::uint32_t             img = 0;  // on the Magelight page
+			std::string               url;
 		};
 		std::map<fs::path, ExtraThumb>     g_placedThumbs;  // pictures not in the gallery list (other folders, renamed...)
 		char                               g_renameBuf[256]{};
 		std::string                        g_renameError;
 		bool                               g_renameDone = false;
 		ID3D11ShaderResourceView*          g_previewSrv = nullptr;  // frame menu picture
+		std::uint32_t                      g_previewImg = 0;        // (on the Magelight page)
+		std::string                        g_previewUrl;
 		fs::path                           g_previewPath;
 		int                                g_previewW = 0, g_previewH = 0;
 		bool                               g_previewLoading = false, g_previewMissing = false;
@@ -244,6 +257,20 @@ namespace Gallery
 		float                g_mouseX = 0.0f, g_mouseY = 0.0f;
 		std::chrono::steady_clock::time_point g_lastFrame{};
 		float                g_displayH = 1080.0f;
+		float                g_displayW = 1920.0f;
+
+		// ---- the Magelight pages (Web.cpp): what they were last sent, and what has to go again
+		bool              g_web = false;                 // pictures are handed to the page (the gallery is open there)
+		std::atomic<bool> g_webSession{ false };         // the gallery page holds the screen (or asked for it)
+		std::vector<int>  g_webOnScreen;                 // cards the page shows (with a margin): their thumbnails
+		std::set<int>     g_dirtyItems;                  // cards that changed since they were last sent
+		bool              g_webAll = true;               // send everything again (the page loaded)
+		bool              g_listDirty = false;           // the whole list (a new folder read)
+		bool              g_fullDirty = false, g_placedDirty = false, g_frameDirty = false, g_stateDirty = false;
+		std::string       g_lastState;                   // the page's state as last sent (sent again only when it changes)
+		std::deque<std::pair<int, int>> g_previewQueue;   // frame previews the page asked for (shape, style)
+		nlohmann::json    g_previewsOut = nlohmann::json::object();  // made since the last send
+		std::chrono::steady_clock::time_point g_lastWebSend{};
 
 		std::string ToUtf8(const fs::path& p)
 		{
@@ -557,6 +584,8 @@ namespace Gallery
 
 		// ---------------------------------------------------------------- textures (render thread)
 		ID3D11ShaderResourceView* MakeSRV(const std::uint8_t* px, int w, int h);
+		void                      FreeTex(ID3D11ShaderResourceView*& a_srv, std::uint32_t& a_img);
+		void                      Publish(ID3D11ShaderResourceView* a_srv, int a_w, int a_h, std::uint32_t& a_img, std::string& a_url);
 
 		// ---- frame previews for the hang dialog: Data\SKSE\Plugins\Hearthframe\FramePreviews\<Shape>_<Style>.png
 		// (rendered from the meshes with the canvas cut out) + holes.txt (image size and cut-out per file)
@@ -565,6 +594,8 @@ namespace Gallery
 			Ui::FramePreview          preview;
 			ID3D11ShaderResourceView* srv = nullptr;
 			bool                      tried = false;
+			std::uint32_t             img = 0;  // on the Magelight page
+			std::string               url;
 		};
 		std::map<std::string, PreviewEntry> g_framePreviews;
 		bool                                g_framePreviewsRead = false;
@@ -589,10 +620,15 @@ namespace Gallery
 			return out;
 		}
 
-		Ui::FramePreview FramePreviewFor(int a_shape, int a_style)
+		fs::path FramePreviewDir()
 		{
 			std::error_code ec;
-			const fs::path  dir = fs::absolute(fs::path(L"Data\\SKSE\\Plugins\\Hearthframe\\FramePreviews"), ec);
+			return fs::absolute(fs::path(L"Data\\SKSE\\Plugins\\Hearthframe\\FramePreviews"), ec);
+		}
+
+		void ReadFramePreviewList()
+		{
+			const fs::path dir = FramePreviewDir();
 			if (!g_framePreviewsRead) {
 				g_framePreviewsRead = true;
 				std::ifstream in(dir / L"holes.txt");
@@ -607,6 +643,20 @@ namespace Gallery
 				}
 				spdlog::info("Frame previews: {} listed in {}", g_framePreviews.size(), ToUtf8(dir));
 			}
+		}
+
+		// A frame's preview as listed in holes.txt (picture size and cut-out), without loading it; null if none.
+		const Ui::FramePreview* FramePreviewMeta(int a_shape, int a_style)
+		{
+			ReadFramePreviewList();
+			const auto it = g_framePreviews.find(PreviewStem(a_shape, a_style));
+			return it == g_framePreviews.end() ? nullptr : &it->second.preview;
+		}
+
+		Ui::FramePreview FramePreviewFor(int a_shape, int a_style)
+		{
+			const fs::path dir = FramePreviewDir();
+			ReadFramePreviewList();
 			const auto it = g_framePreviews.find(PreviewStem(a_shape, a_style));
 			if (it == g_framePreviews.end()) {
 				return {};
@@ -629,8 +679,44 @@ namespace Gallery
 			return out;
 		}
 
+		// The preview's URL on the Magelight page (loaded and handed over on first use); "" if there's none.
+		std::string FramePreviewUrl(int a_shape, int a_style)
+		{
+			FramePreviewFor(a_shape, a_style);
+			const auto it = g_framePreviews.find(PreviewStem(a_shape, a_style));
+			if (it == g_framePreviews.end() || !it->second.srv) {
+				return {};
+			}
+			auto& e = it->second;
+			if (!e.img && g_web) {
+				Publish(e.srv, static_cast<int>(e.preview.w), static_cast<int>(e.preview.h), e.img, e.url);
+			}
+			return e.url;
+		}
+
 		ID3D11ShaderResourceView* MakeSRV(const std::uint8_t* px, int w, int h)
 		{
+			// Magelight draws textures with premultiplied alpha (ImGui with straight alpha): pictures with see-through
+			// parts (PNGs, the frame previews' cut-outs) are premultiplied for the page
+			std::vector<std::uint8_t> pre;
+			if (g_web) {
+				const std::size_t n = static_cast<std::size_t>(w) * h * 4;
+				for (std::size_t i = 3; i < n; i += 4) {
+					if (px[i] != 255) {
+						pre.assign(px, px + n);
+						break;
+					}
+				}
+				for (std::size_t i = 0; i + 3 < pre.size(); i += 4) {
+					const unsigned a = pre[i + 3];
+					pre[i] = static_cast<std::uint8_t>((pre[i] * a + 127) / 255);
+					pre[i + 1] = static_cast<std::uint8_t>((pre[i + 1] * a + 127) / 255);
+					pre[i + 2] = static_cast<std::uint8_t>((pre[i + 2] * a + 127) / 255);
+				}
+				if (!pre.empty()) {
+					px = pre.data();
+				}
+			}
 			D3D11_TEXTURE2D_DESC d{};
 			d.Width = static_cast<UINT>(w);
 			d.Height = static_cast<UINT>(h);
@@ -652,14 +738,37 @@ namespace Gallery
 			return srv;
 		}
 
+		// A texture is done with: on the Magelight page it goes back a moment later (the page may still be drawing
+		// it), otherwise at once.
+		void FreeTex(ID3D11ShaderResourceView*& a_srv, std::uint32_t& a_img)
+		{
+			if (a_img) {
+				Web::ReleaseImage(a_img, a_srv);
+			} else if (a_srv) {
+				a_srv->Release();
+			}
+			a_srv = nullptr;
+			a_img = 0;
+		}
+
+		// Hands a new texture to the Magelight page (only while the gallery is open there).
+		void Publish(ID3D11ShaderResourceView* a_srv, int a_w, int a_h, std::uint32_t& a_img, std::string& a_url)
+		{
+			a_img = 0;
+			a_url.clear();
+			if (g_web && a_srv) {
+				a_img = Web::RegisterImage(a_srv, static_cast<unsigned>(a_w), static_cast<unsigned>(a_h));
+				a_url = Web::ImageUrl(a_img);
+			}
+		}
+
 		void ReleaseFull()
 		{
-			if (fullSrv) {
-				fullSrv->Release();
-				fullSrv = nullptr;
-			}
+			FreeTex(fullSrv, fullImg);
+			fullUrl.clear();
 			fullW = fullH = 0;
 			fullFailed = false;
+			g_fullDirty = true;
 		}
 
 		void UploadReady()
@@ -678,6 +787,7 @@ namespace Gallery
 					if (r.gen == g_gen.load() && r.index >= 0 && r.index < static_cast<int>(items.size()) && r.ok && items[r.index].origW == 0) {
 						items[r.index].origW = r.origW;
 						items[r.index].origH = r.origH;
+						g_dirtyItems.insert(r.index);
 					}
 					continue;  // no texture made: doesn't count
 				}
@@ -688,25 +798,27 @@ namespace Gallery
 							it->second.srv = MakeSRV(r.px.data(), r.w, r.h);
 							it->second.w = r.w;
 							it->second.h = r.h;
+							Publish(it->second.srv, r.w, r.h, it->second.img, it->second.url);
 						}
 						it->second.loading = false;
 						it->second.missing = !it->second.srv;
+						g_placedDirty = true;
 					}
 					continue;
 				}
 				if (r.preview) {
 					if (r.path == g_previewPath) {
-						if (g_previewSrv) {
-							g_previewSrv->Release();
-							g_previewSrv = nullptr;
-						}
+						FreeTex(g_previewSrv, g_previewImg);
+						g_previewUrl.clear();
 						if (r.ok) {
 							g_previewSrv = MakeSRV(r.px.data(), r.w, r.h);
 							g_previewW = r.w;
 							g_previewH = r.h;
+							Publish(g_previewSrv, r.w, r.h, g_previewImg, g_previewUrl);
 						}
 						g_previewLoading = false;
 						g_previewMissing = !g_previewSrv;
+						g_frameDirty = true;
 					}
 					continue;
 				}
@@ -722,6 +834,7 @@ namespace Gallery
 						fullSrv = MakeSRV(r.px.data(), r.w, r.h);
 						fullW = r.w;
 						fullH = r.h;
+						Publish(fullSrv, r.w, r.h, fullImg, fullUrl);
 					}
 					fullFailed = (fullSrv == nullptr);
 				} else {
@@ -733,15 +846,15 @@ namespace Gallery
 						g_virtualFileHint = true;
 					}
 					if (r.ok) {
-						if (it.srv) {
-							it.srv->Release();  // replaced by a sharper one
-						}
+						FreeTex(it.srv, it.img);  // replaced by a sharper one
 						it.srv = MakeSRV(r.px.data(), r.w, r.h);
 						it.w = r.w;
 						it.h = r.h;
 						it.loadedDim = (std::max)(r.w, r.h);
+						Publish(it.srv, r.w, r.h, it.img, it.url);
 					}
 					it.state = it.srv ? State::Ready : State::Failed;
+					g_dirtyItems.insert(r.index);
 				}
 			}
 		}
@@ -776,11 +889,12 @@ namespace Gallery
 				S.results.clear();
 			}
 			for (auto& it : items) {
-				if (it.srv) {
-					it.srv->Release();
-				}
+				FreeTex(it.srv, it.img);
 			}
 			items.clear();
+			g_dirtyItems.clear();
+			g_webOnScreen.clear();  // (the page says again which cards it shows, for the new list)
+			g_listDirty = true;
 			g_virtualFileHint = false;
 			viewing = -1;
 			ReleaseFull();
@@ -848,6 +962,7 @@ namespace Gallery
 				items.push_back(std::move(it));
 			}
 			g_scanning = false;
+			g_listDirty = true;
 			spdlog::info("Scanned {} -> {} picture(s)", ToUtf8(cfg.folder), items.size());
 		}
 
@@ -863,10 +978,10 @@ namespace Gallery
 			int freed = 0;
 			for (auto& it : items) {
 				if (it.srv) {
-					it.srv->Release();
-					it.srv = nullptr;
 					++freed;
 				}
+				FreeTex(it.srv, it.img);
+				it.url.clear();
 				if (it.state != State::Failed) {
 					it.state = State::None;
 				}
@@ -965,6 +1080,24 @@ namespace Gallery
 			return true;
 		}
 
+		// A window closed (classic or Magelight): back to the gallery next time, and the video memory goes back.
+		void ReleaseOpenState()
+		{
+			g_uiMode = UiMode::Gallery;
+			g_replaceTarget.reset();
+			FreeTex(g_previewSrv, g_previewImg);
+			g_previewUrl.clear();
+			g_previewPath.clear();
+			g_previewLoading = g_previewMissing = false;
+			for (auto& [path, t] : g_placedThumbs) {
+				FreeTex(t.srv, t.img);
+			}
+			g_placedThumbs.clear();
+			g_placed.clear();
+			g_placedLoading = false;
+			ReleaseGalleryTextures();
+		}
+
 		void ApplyOpen(bool open)
 		{
 			if (g_open == open) {
@@ -981,22 +1114,7 @@ namespace Gallery
 				g_needScan = true;
 			}
 			if (!open) {
-				g_uiMode = UiMode::Gallery;
-				g_replaceTarget.reset();
-				if (g_previewSrv) {
-					g_previewSrv->Release();
-					g_previewSrv = nullptr;
-				}
-				g_previewPath.clear();
-				g_previewLoading = g_previewMissing = false;
-				for (auto& [path, t] : g_placedThumbs) {
-					if (t.srv) {
-						t.srv->Release();
-					}
-				}
-				g_placedThumbs.clear();
-				g_placed.clear();
-				ReleaseGalleryTextures();
+				ReleaseOpenState();
 			}
 
 			using UEFlag = RE::ControlMap::UEFlag;
@@ -1324,7 +1442,7 @@ namespace Gallery
 					}
 					// Activate on a hung picture: find it ourselves, so it works past the game's short
 					// activation range and when the frame sits in the wall (its collision can't be hit).
-					if (down && !g_open && !Wall::IsPlacing()) {
+					if (down && !g_open && !g_webSession && !Wall::IsPlacing()) {
 						auto* ue = RE::UserEvents::GetSingleton();
 						auto* ui = RE::UI::GetSingleton();
 						if (ue && btn->QUserEvent() == ue->activate && ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)) {
@@ -1372,6 +1490,14 @@ namespace Gallery
 						continue;
 					}
 
+					if (g_webSession) {
+						// The Magelight page has the keyboard and closes itself on the gallery key. Pressed again while
+						// Magelight hasn't opened it yet (another mod holding the screen...): ask again.
+						if (down && e->GetDevice() == RE::INPUT_DEVICE::kKeyboard && code == cfg.toggleScan && g_nativeKeyEnabled && Web::Pending()) {
+							Web::Retry();
+						}
+						continue;
+					}
 					if (e->GetDevice() == RE::INPUT_DEVICE::kKeyboard) {
 						if (g_open && dbg.logInput) {
 							const bool    altGr = g_ctrlDown && g_altDown;
@@ -1672,8 +1798,8 @@ namespace Gallery
 		{
 			viewing = i;
 			ReleaseFull();
-			const auto& io = ImGui::GetIO();  // no need for more pixels than the screen has
-			const int   cap = std::clamp(static_cast<int>((std::max)(io.DisplaySize.x, io.DisplaySize.y)), 1024, kFullMaxDim);
+			// no need for more pixels than the screen has
+			const int cap = std::clamp(static_cast<int>((std::max)(g_displayW, g_displayH)), 1024, kFullMaxDim);
 			Submit({ g_gen.load(), i, items[i].path, cap, true }, true);
 		}
 
@@ -1727,7 +1853,7 @@ namespace Gallery
 			for (auto& it : items) {
 				if (it.path == a_path) {
 					if (it.srv) {
-						a_tmp = { it.srv, it.w, it.h, false, false };
+						a_tmp = { it.srv, it.w, it.h, false, false, 0, {} };
 						return &a_tmp;
 					}
 					break;
@@ -1807,10 +1933,9 @@ namespace Gallery
 			if (a_picture == g_previewPath && (g_previewSrv || g_previewLoading || g_previewMissing)) {
 				return;
 			}
-			if (g_previewSrv) {
-				g_previewSrv->Release();
-				g_previewSrv = nullptr;
-			}
+			FreeTex(g_previewSrv, g_previewImg);
+			g_previewUrl.clear();
+			g_frameDirty = true;
 			g_previewPath = a_picture;
 			g_previewW = g_previewH = 0;
 			g_previewMissing = false;
@@ -2028,26 +2153,33 @@ namespace Gallery
 		// Called every gallery frame: the Settings window (when open) and what it asks for.
 		void OpenFolderInExplorer(const fs::path& a_folder);
 
+		// A key picked for the gallery key in Settings (a DirectInput scan code): kept for Save if Windows has a key
+		// for it, with a word when the game uses it too.
+		void PickKey(std::uint32_t a_dik)
+		{
+			const UINT vk = ::MapVirtualKeyW((a_dik & 0x7F) | ((a_dik & 0x80) ? 0xE000u : 0u), MAPVK_VSC_TO_VK_EX);
+			if (vk != 0 && VirtualKeyToDIK(static_cast<int>(vk)) == a_dik) {
+				g_smKeyVk = static_cast<int>(vk);
+				g_smKeyName = KeyName(a_dik);
+				g_smKeyWarning.clear();
+				if (auto* cm = RE::ControlMap::GetSingleton()) {  // also a game control? (allowed, but say so)
+					const auto ev = cm->GetUserEventName(a_dik, RE::INPUT_DEVICE::kKeyboard);
+					if (!ev.empty()) {
+						g_smKeyWarning = Lang::F("settings.key_game_too", { { "control", std::string(ev) } });
+					}
+				}
+			} else {
+				g_smKeyWarning = Lang::F("settings.key_not_usable", { { "key", KeyName(a_dik) } });
+			}
+		}
+
 		void DrawSettingsWindow()
 		{
 			auto& m = g_sm;
 			// results from the input sink / folder picker
 			if (const auto dik = g_capturedDik.exchange(0); dik != 0) {
 				if (dik != 0xFFFFFFFFu) {
-					const UINT vk = ::MapVirtualKeyW((dik & 0x7F) | ((dik & 0x80) ? 0xE000u : 0u), MAPVK_VSC_TO_VK_EX);
-					if (vk != 0 && VirtualKeyToDIK(static_cast<int>(vk)) == dik) {
-						g_smKeyVk = static_cast<int>(vk);
-						g_smKeyName = KeyName(dik);
-						g_smKeyWarning.clear();
-						if (auto* cm = RE::ControlMap::GetSingleton()) {  // also a game control? (allowed, but say so)
-							const auto ev = cm->GetUserEventName(dik, RE::INPUT_DEVICE::kKeyboard);
-							if (!ev.empty()) {
-								g_smKeyWarning = Lang::F("settings.key_game_too", { { "control", std::string(ev) } });
-							}
-						}
-					} else {
-						g_smKeyWarning = Lang::F("settings.key_not_usable", { { "key", KeyName(dik) } });
-					}
+					PickKey(dik);
 				}
 			}
 			if (g_captureKey && g_gameWindow && ::GetForegroundWindow() != g_gameWindow) {
@@ -2254,8 +2386,8 @@ namespace Gallery
 						if (it.lastSeen + 2 >= g_frame || loaded[k] == viewing) {
 							break;  // still on screen
 						}
-						it.srv->Release();
-						it.srv = nullptr;
+						FreeTex(it.srv, it.img);
+						it.url.clear();
 						it.state = State::None;  // loaded again when scrolled back into view
 						it.loadedDim = 0;
 					}
@@ -2344,6 +2476,607 @@ namespace Gallery
 				break;
 			}
 		}
+
+		// ================================================================ the Magelight pages (Web.cpp)
+		// The gallery page draws every window; this side keeps the pictures and does what the page asks. All of it runs
+		// on the main thread (OnPresent); the page's requests were queued by Web.cpp on the page's own thread.
+		using json = nlohmann::json;
+
+		std::string Dump(const json& a_j)
+		{
+			return a_j.dump(-1, ' ', false, json::error_handler_t::replace);  // (a Windows error text may not be UTF-8)
+		}
+
+		void WebSend(const char* a_fn, const json& a_j) { Web::Call(a_fn, Dump(a_j)); }
+
+		int Int(const json& a_j, const char* a_k, int a_default = 0)
+		{
+			const auto it = a_j.find(a_k);
+			if (it == a_j.end()) {
+				return a_default;
+			}
+			if (it->is_number()) {
+				return static_cast<int>(it->get<double>());
+			}
+			if (it->is_boolean()) {
+				return it->get<bool>() ? 1 : 0;
+			}
+			return a_default;
+		}
+
+		bool Bool(const json& a_j, const char* a_k, bool a_default) { return Int(a_j, a_k, a_default ? 1 : 0) != 0; }
+
+		std::string Str(const json& a_j, const char* a_k)
+		{
+			const auto it = a_j.find(a_k);
+			return it != a_j.end() && it->is_string() ? it->get<std::string>() : std::string();
+		}
+
+		// the interface's size on this screen (the page lays itself out on a 1920 x 1080 stage)
+		float WebScale() { return (std::max)(1.0f, g_displayH / 1080.0f) * cfg.uiScale; }
+
+		// one picture for the page: [index, name, width, height, folder tab (0 not known yet), can't be read, why, thumbnail]
+		json ItemJson(int a_i)
+		{
+			const auto& it = items[a_i];
+			return json::array({ a_i, it.name, it.origW, it.origH, FolderOf(it), it.state == State::Failed, it.error, it.url });
+		}
+
+		json StateJson()
+		{
+			return {
+				{ "folder", ToUtf8(cfg.folder) },
+				{ "onWalls", Wall::FrameCount() },
+				{ "scanning", g_scanning.load() },
+				{ "notice", g_virtualFileHint ? T("gallery.mo2_notice") : "" },
+				{ "thumbSize", cfg.thumbSize },
+				{ "uiScale", std::lround(cfg.uiScale * 100.0f) },
+				{ "fontSize", std::lround(cfg.fontSize) },
+				{ "folderTab", g_shapeFolder },
+				{ "key", cfg.toggleScan },
+				{ "keyOn", g_nativeKeyEnabled.load() },
+				{ "hangStyle", g_hangStyle },
+				{ "replace", g_replaceTarget.has_value() },
+			};
+		}
+
+		void SendOpen()
+		{
+			WebSend("hfOpen", { { "open", true }, { "screen", g_uiMode == UiMode::FrameMenu ? "frame" : "gallery" }, { "replace", g_replaceTarget.has_value() } });
+		}
+
+		void SendLang()
+		{
+			json j = json::object();
+			for (const auto& [key, text] : Lang::All()) {
+				j[std::string(key)] = text;
+			}
+			WebSend("hfLang", j);
+		}
+
+		// every frame shape and frame: names as the player reads them, the texture size, and each frame's preview
+		// (its picture size and where the canvas is cut out; the picture itself comes with hfPreviews)
+		void SendFrames()
+		{
+			json shapes = json::array();
+			for (int sh = 0; sh < Frames::kShapeCount; ++sh) {
+				const auto& shp = Frames::kShapes[sh];
+				const auto [tw, th] = Wall::TextureSize(sh);
+				json styles = json::array();
+				for (int st = 0; st < shp.count; ++st) {
+					json pv = nullptr;
+					if (const auto* m = FramePreviewMeta(sh, st)) {
+						pv = json::array({ m->w, m->h, m->hx0, m->hy0, m->hx1, m->hy1 });
+					}
+					styles.push_back({ { "name", StyleNameShown(sh, st) }, { "pv", pv } });
+				}
+				shapes.push_back({ { "name", ShapeNameShown(sh) }, { "aspect", shp.canvasW / shp.canvasH }, { "tex", json::array({ tw, th }) }, { "styles", styles } });
+			}
+			WebSend("hfFrames", { { "shapes", shapes } });
+		}
+
+		void SendList()
+		{
+			json list = json::array();
+			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+				list.push_back(ItemJson(i));
+			}
+			g_dirtyItems.clear();
+			WebSend("hfList", { { "gen", g_gen.load() }, { "scanning", g_scanning.load() }, { "items", std::move(list) } });
+		}
+
+		void SendDirtyItems()
+		{
+			if (g_dirtyItems.empty()) {
+				return;
+			}
+			json upd = json::array();
+			for (const int i : g_dirtyItems) {
+				if (i >= 0 && i < static_cast<int>(items.size())) {
+					upd.push_back(ItemJson(i));
+				}
+			}
+			g_dirtyItems.clear();
+			WebSend("hfItems", { { "gen", g_gen.load() }, { "items", std::move(upd) } });
+		}
+
+		// the Placed pictures window's thumbnails: always their own (a gallery card's can be freed while it's up)
+		const ExtraThumb& WebPlacedThumb(const fs::path& a_path)
+		{
+			auto [it, added] = g_placedThumbs.try_emplace(a_path);
+			if (added) {
+				it->second.loading = true;
+				Job job{ g_gen.load(), -1, a_path, kThumbMaxDim, false };
+				job.placed = true;
+				Submit(std::move(job));
+			}
+			return it->second;
+		}
+
+		void SendPlaced()
+		{
+			json list = json::array();
+			for (const auto& pi : g_placed) {
+				const auto& shp = Frames::kShapes[Frames::ClampShape(pi.shape)];
+				json        e = {
+                    { "name", pi.name },
+                    { "frame", StyleNameShown(pi.shape, pi.style) },
+                    { "shape", ShapeNameShown(pi.shape) },
+                    { "aspect", shp.canvasW / shp.canvasH },
+                    { "size", std::lround(pi.scale * 100.0f) },
+                    { "place", pi.place },
+                    { "region", pi.region },
+                    { "interior", pi.interior },
+                    { "stray", pi.stray },
+				};
+				if (!pi.stray) {
+					const auto& t = WebPlacedThumb(pi.picture);
+					e["url"] = t.url;
+					e["loading"] = t.loading;
+					e["missing"] = t.missing;
+				}
+				list.push_back(std::move(e));
+			}
+			WebSend("hfPlaced", { { "loading", g_placedLoading }, { "list", std::move(list) } });
+		}
+
+		void SendFrameMenu()
+		{
+			const auto& f = g_frameMenu;
+			const auto& shp = Frames::kShapes[Frames::ClampShape(f.shape)];
+			WebSend("hfFrame", {
+								   { "shape", Frames::ClampShape(f.shape) },
+								   { "style", f.style },
+								   { "styleName", StyleNameShown(f.shape, f.style) },
+								   { "shapeName", ShapeNameShown(f.shape) },
+								   { "picture", f.picture },
+								   { "size", std::lround(f.scale * 100.0f) },
+								   { "canMove", !f.picture.empty() },
+								   { "url", g_previewUrl },
+								   { "loading", g_previewLoading },
+								   { "missing", g_previewMissing },
+								   { "aspect", shp.canvasW / shp.canvasH },
+								   { "changing", g_changePending > 0 },
+							   });
+		}
+
+		void SendSettings()
+		{
+			const auto& m = g_sm;
+			WebSend("hfSettings", {
+									  { "folder", std::string(m.folder) },
+									  { "defaultFolder", ToUtf8(DefaultPictureFolder()) },
+									  { "recursive", m.recursive },
+									  { "keyName", g_smKeyName },
+									  { "keyWarning", g_smKeyWarning },
+									  { "defaultKeyName", KeyName(VirtualKeyToDIK(VK_F8)) },
+									  { "thumbSize", m.thumbSize },
+									  { "uiScale", m.uiScalePct },
+									  { "fontSize", m.fontSize },
+									  { "defaultStyle", m.defaultStyle },
+									  { "resolution", m.resolution },
+									  { "placeReach", m.placeReach },
+									  { "examineReach", m.examineReach },
+									  { "cleanUp", m.cleanUp },
+									  { "resizeWith", m.resizeWith },
+									  { "notifications", m.notifications },
+									  { "showSize", m.showSize },
+									  { "showDistance", m.showDistance },
+									  { "showFrameName", m.showFrameName },
+									  { "showPlacementHelp", m.showPlacementHelp },
+									  { "showConfirmations", m.showConfirmations },
+									  { "showPlacementWarnings", m.showPlacementWarnings },
+									  { "showErrors", m.showErrors },
+									  { "placementInfo", m.placementInfo },
+									  { "iniPath", g_iniPath },
+								  });
+		}
+
+		// Save in the page's Settings: its values into the model the classic window edits, then saved the same way
+		void ReadSettings(const json& a_m)
+		{
+			auto& s = g_sm;
+			std::snprintf(s.folder, sizeof s.folder, "%s", Str(a_m, "folder").c_str());
+			s.recursive = Bool(a_m, "recursive", s.recursive);
+			s.thumbSize = std::clamp(Int(a_m, "thumbSize", s.thumbSize), 100, 320);
+			s.uiScalePct = std::clamp(Int(a_m, "uiScale", s.uiScalePct), 60, 200);
+			s.fontSize = std::clamp(Int(a_m, "fontSize", s.fontSize), 12, 32);
+			s.defaultStyle = std::clamp(Int(a_m, "defaultStyle", s.defaultStyle), 0, Frames::StyleCount(0) - 1);
+			s.resolution = std::clamp(Int(a_m, "resolution", s.resolution), 256, 4096);
+			s.placeReach = std::clamp(Int(a_m, "placeReach", s.placeReach), 500, 10000);
+			s.examineReach = std::clamp(Int(a_m, "examineReach", s.examineReach), 100, 5000);
+			s.cleanUp = Bool(a_m, "cleanUp", s.cleanUp);
+			s.resizeWith = std::clamp(Int(a_m, "resizeWith", s.resizeWith), 0, 2);
+			s.notifications = Bool(a_m, "notifications", s.notifications);
+			s.showSize = Bool(a_m, "showSize", s.showSize);
+			s.showDistance = Bool(a_m, "showDistance", s.showDistance);
+			s.showFrameName = Bool(a_m, "showFrameName", s.showFrameName);
+			s.showPlacementHelp = Bool(a_m, "showPlacementHelp", s.showPlacementHelp);
+			s.showConfirmations = Bool(a_m, "showConfirmations", s.showConfirmations);
+			s.showPlacementWarnings = Bool(a_m, "showPlacementWarnings", s.showPlacementWarnings);
+			s.showErrors = Bool(a_m, "showErrors", s.showErrors);
+			s.placementInfo = Bool(a_m, "placementInfo", s.placementInfo);
+		}
+
+		// The bar at the bottom while hanging, for its page (its words come along: it has no language of its own)
+		std::string HudJson(const Wall::PlacementStatus& a_p)
+		{
+			static const json words = {
+				{ "hanging", T("hud.hanging") },
+				{ "size", T("hud.size") },
+				{ "distance", T("hud.distance") },
+				{ "hintHang", T("hud.hint_hang") },
+				{ "hintSize", T("hud.hint_size") },
+				{ "hintFrame", T("hud.hint_frame") },
+				{ "hintDistance", T("hud.hint_distance") },
+				{ "hintCancel", T("hud.hint_cancel") },
+				{ "LMB", T("key.LMB") },
+				{ "RMB", T("key.RMB") },
+				{ "Shift", T("key.Shift") },
+				{ "Wheel", T("key.Wheel") },
+				{ "Esc", T("key.Esc") },
+			};
+			return Dump({
+				{ "frame", a_p.frame },
+				{ "shape", a_p.shape },
+				{ "size", std::lround(a_p.scale * 100.0f) },
+				{ "dist", fmt::format("{:+.2f}", a_p.distance) },
+				{ "resize", std::clamp(Wall::GetSettings().resizeWith, 0, 2) },
+				{ "scale", std::lround(cfg.uiScale * 100.0f) },
+				{ "font", std::lround(cfg.fontSize) },
+				{ "t", words },
+			});
+		}
+
+		void HandleWebMessage(const std::string& a_msg)
+		{
+			json m;
+			try {
+				m = json::parse(a_msg);
+			} catch (const std::exception&) {
+				spdlog::warn("Gallery page: a request that isn't JSON ({} bytes)", a_msg.size());
+				return;
+			}
+			if (!m.is_object()) {
+				return;
+			}
+			const std::string k = Str(m, "k");
+			const int         i = Int(m, "i", -1);
+			const bool        item = i >= 0 && i < static_cast<int>(items.size()) && Int(m, "gen", g_gen.load()) == g_gen.load();
+			auto&             f = g_frameMenu;
+			if (k == "ready") {
+				g_webAll = true;
+			} else if (k == "close") {
+				Web::Close();
+			} else if (k == "need") {  // the cards the page shows now (a stale list from before a Refresh is no use)
+				if (Int(m, "gen", -1) == g_gen.load()) {
+					g_webOnScreen.clear();
+					if (const auto v = m.find("v"); v != m.end() && v->is_array()) {
+						for (const auto& x : *v) {
+							if (x.is_number_integer() && x.get<int>() >= 0 && x.get<int>() < static_cast<int>(items.size())) {
+								g_webOnScreen.push_back(x.get<int>());
+							}
+						}
+					}
+				}
+			} else if (k == "refresh") {
+				g_needScan = true;
+			} else if (k == "openFolder") {
+				OpenFolderInExplorer(cfg.folder);
+			} else if (k == "folderTab") {
+				g_shapeFolder = std::clamp(Int(m, "v"), 0, Frames::kShapeCount);
+				::WritePrivateProfileStringA("General", "iGalleryFolder", std::to_string(g_shapeFolder).c_str(), g_iniPath.c_str());
+			} else if (k == "thumbSize") {
+				cfg.thumbSize = std::clamp(Int(m, "v", cfg.thumbSize), 100, 320);
+				::WritePrivateProfileStringA("General", "iThumbnailSize", std::to_string(cfg.thumbSize).c_str(), g_iniPath.c_str());
+			} else if (k == "uiScale") {
+				RequestUiScale(Int(m, "v", 100) / 100.0f);
+			} else if (k == "view" && item) {
+				OpenViewer(i);
+				g_fullDirty = true;
+			} else if (k == "back") {
+				viewing = -1;
+				ReleaseFull();
+			} else if (k == "hang" && item) {
+				g_hangShape = Frames::ClampShape(Int(m, "shape"));
+				g_hangStyle = Frames::ClampStyle(g_hangShape, Int(m, "style", g_hangStyle));
+				Wall::BeginPlacement(items[i].path, g_hangShape, g_hangStyle);
+				Web::Close();
+			} else if (k == "useForFrame" && item && g_replaceTarget) {
+				Wall::ChangePicture(*g_replaceTarget, items[i].path);
+				Web::Close();
+			} else if (k == "rename" && item) {
+				std::string name = Str(m, "t");
+				if (name.size() > 250) {
+					name.resize(250);
+				}
+				const std::string err = RenamePicture(i, name);
+				g_dirtyItems.insert(i);
+				WebSend("hfRename", { { "i", i }, { "ok", err.empty() }, { "error", err } });
+			} else if (k == "placed") {
+				g_placedLoading = true;
+				Wall::RequestPlacedList();
+				g_placedDirty = true;
+			} else if (k == "delPlaced") {
+				if (i >= 0 && i < static_cast<int>(g_placed.size())) {
+					Wall::RemoveFrame(g_placed[i].ref);
+					g_placed.erase(g_placed.begin() + i);  // gone from the list right away
+					Wall::RequestPlacedList();             // and read again once the game has removed it
+					g_placedDirty = true;
+				}
+			} else if (k == "strays") {
+				Wall::RemoveStrayFrames();
+				g_placed.erase(std::remove_if(g_placed.begin(), g_placed.end(), [](const Wall::PlacedInfo& a_p) { return a_p.stray; }), g_placed.end());
+				Wall::RequestPlacedList();
+				g_placedDirty = true;
+			} else if (k == "previews") {
+				const int shape = Frames::ClampShape(Int(m, "shape"));
+				for (int st = 0; st < Frames::StyleCount(shape); ++st) {
+					g_previewQueue.emplace_back(shape, st);
+				}
+			} else if (k == "settings") {
+				FillSettingsModel();
+				SendSettings();
+			} else if (k == "key") {
+				const int dik = Int(m, "v");
+				if (dik > 0 && dik < 256) {
+					PickKey(static_cast<std::uint32_t>(dik));
+				}
+				WebSend("hfKey", { { "name", g_smKeyName }, { "warning", g_smKeyWarning } });
+			} else if (k == "save") {
+				ReadSettings(m);
+				ApplySettings();
+				SendFrames();  // (the texture size goes with the resolution)
+				g_stateDirty = true;
+			} else if (k == "fSize") {  // ---- the frame menu
+				f.scale = std::clamp(Int(m, "v", 100), 30, 300) / 100.0f;
+				Wall::SetFrameScale(f.ref, f.scale);
+			} else if (k == "fNudge") {
+				Wall::NudgeFrame(f.ref, Int(m, "v") < 0 ? -0.25f : +0.25f);  // closer / further (repeats while held)
+			} else if (k == "fFrame") {
+				const int st = Int(m, "v", -1);
+				if (g_changePending <= 0 && st != f.style && st >= 0 && st < Frames::StyleCount(f.shape)) {
+					f.style = st;  // shown right away; the new frame's info replaces this when it exists
+					g_changePending = 180;
+					Wall::ChangeFrame(f.ref, st);
+					g_frameDirty = true;
+				}
+			} else if (k == "fPicture") {
+				g_replaceTarget = f.ref;
+				g_uiMode = UiMode::Gallery;
+				g_needScan = true;
+				viewing = -1;
+				ReleaseFull();
+				SendOpen();
+			} else if (k == "fMove") {
+				if (!f.picture.empty()) {
+					Wall::BeginPlacement(f.picturePath, f.shape, f.style, f.ref, f.scale);
+					Web::Close();
+				}
+			} else if (k == "fTakeDown") {
+				Wall::RemoveFrame(f.ref);
+				Web::Close();
+			} else {
+				spdlog::warn("Gallery page: unknown request \"{}\"", k);
+			}
+		}
+
+		// What the page hasn't seen yet. a_force: everything (it loaded again, or the gallery just opened).
+		void WebFlush(bool a_force)
+		{
+			const auto now = std::chrono::steady_clock::now();
+			if (!a_force && !g_webAll && now - g_lastWebSend < std::chrono::milliseconds(50)) {
+				return;  // (a dozen thumbnails a frame: sent together, twenty times a second)
+			}
+			g_lastWebSend = now;
+			if (g_webAll) {
+				g_webAll = false;
+				SendLang();
+				SendFrames();
+				g_lastState.clear();
+				g_listDirty = g_fullDirty = g_placedDirty = true;
+				g_frameDirty = true;
+				if (g_webSession) {
+					SendOpen();
+				}
+			}
+			if (const std::string st = Dump(StateJson()); st != g_lastState || g_stateDirty) {
+				g_lastState = st;
+				g_stateDirty = false;
+				Web::Call("hfState", st);
+			}
+			if (g_listDirty) {
+				g_listDirty = false;
+				SendList();
+			} else {
+				SendDirtyItems();
+			}
+			if (g_fullDirty) {
+				g_fullDirty = false;
+				WebSend("hfFull", { { "gen", g_gen.load() }, { "i", viewing }, { "url", fullUrl }, { "w", fullW }, { "h", fullH }, { "failed", fullFailed } });
+			}
+			if (g_placedDirty) {
+				g_placedDirty = false;
+				SendPlaced();
+			}
+			if (g_frameDirty && g_uiMode == UiMode::FrameMenu) {
+				g_frameDirty = false;
+				SendFrameMenu();
+			}
+			if (!g_previewsOut.empty()) {
+				WebSend("hfPreviews", g_previewsOut);
+				g_previewsOut = json::object();
+			}
+		}
+
+		void WebOpen()
+		{
+			g_web = true;  // pictures made from now on go to the page too
+			g_webSession = true;
+			g_webOnScreen.clear();
+			g_previewQueue.clear();
+			g_frameDirty = true;
+			g_stateDirty = true;
+			if (g_uiMode == UiMode::FrameMenu) {
+				UpdatePreview(g_frameMenu.picturePath);
+			} else {
+				g_needScan = false;
+				Scan();  // (now, so the page starts from an empty list, not the last open's)
+			}
+			WebFlush(true);
+			SendOpen();
+			if (!Web::Open()) {
+				spdlog::info("Gallery: Magelight couldn't open it right now");
+				Web::Call("hfOpen", "{\"open\":false}");
+				g_webSession = false;
+				ReleaseOpenState();
+				g_web = false;
+				return;
+			}
+			spdlog::info("Gallery opened (Magelight page, {})", g_uiMode == UiMode::FrameMenu ? "frame menu" : "gallery");
+		}
+
+		void WebClosed()
+		{
+			Web::Call("hfOpen", "{\"open\":false}");  // the page lets go of its pictures before they're freed
+			g_webSession = false;
+			g_webOnScreen.clear();
+			g_previewQueue.clear();
+			viewing = -1;
+			ReleaseOpenState();
+			g_web = false;
+			spdlog::info("Gallery closed (Magelight page)");
+		}
+
+		// Every frame Magelight is there: its events and the page's requests.
+		void WebPump()
+		{
+			Web::Tick();
+			const auto ev = Web::TakeEvents();
+			if (ev.ready) {
+				g_webAll = true;
+			}
+			for (const auto& msg : Web::TakeMessages()) {
+				if (g_webSession) {
+					HandleWebMessage(msg);
+				} else if (msg.find("\"ready\"") != std::string::npos) {
+					g_webAll = true;
+				}
+			}
+			if (ev.exited && g_webSession) {
+				WebClosed();
+			}
+		}
+
+		// Every frame the gallery page is open: pictures loaded, freed and sent.
+		void WebUpdate()
+		{
+			if (g_needScan) {
+				g_needScan = false;
+				Scan();
+			}
+			TakeScanResult();
+			UploadReady();
+			++g_frame;
+			// the cards on screen first (newest on screen first), sharper ones when the cards grew
+			const int want = std::clamp((static_cast<int>(cfg.thumbSize * WebScale()) + 63) / 64 * 64, 128, kThumbMaxDim);
+			for (const int idx : g_webOnScreen) {
+				if (idx < 0 || idx >= static_cast<int>(items.size())) {
+					continue;
+				}
+				Item& it = items[idx];
+				it.lastSeen = g_frame;
+				const bool tooSoft = it.state == State::Ready && it.loadedDim > 0 && it.loadedDim < want * 3 / 4 &&
+				                     (std::max)(it.origW, it.origH) > it.loadedDim;
+				if (it.state == State::None || tooSoft) {
+					it.state = State::Queued;
+					Submit({ g_gen.load(), idx, it.path, want, false }, true);
+				}
+			}
+			if (g_frame % 15 == 0) {  // drop queued thumbnails for cards scrolled away / in another folder tab
+				std::lock_guard lk(S.mtx);
+				for (auto j = S.jobs.begin(); j != S.jobs.end();) {
+					const bool thumb = !j->full && !j->info && !j->preview && !j->placed && j->gen == g_gen.load() && j->index >= 0 &&
+					                   j->index < static_cast<int>(items.size());
+					if (thumb && items[j->index].lastSeen + 30 < g_frame && items[j->index].state == State::Queued) {
+						items[j->index].state = State::None;
+						j = S.jobs.erase(j);
+					} else {
+						++j;
+					}
+				}
+			}
+			{  // free thumbnails that have been off screen the longest, beyond the budget (the page is told first)
+				std::vector<int> loaded;
+				for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+					if (items[i].srv) {
+						loaded.push_back(i);
+					}
+				}
+				if (static_cast<int>(loaded.size()) > kMaxThumbs) {
+					std::sort(loaded.begin(), loaded.end(), [](int a, int b) { return items[a].lastSeen < items[b].lastSeen; });
+					for (int n = 0; n < static_cast<int>(loaded.size()) - kMaxThumbs; ++n) {
+						Item& it = items[loaded[n]];
+						if (it.lastSeen + 2 >= g_frame || loaded[n] == viewing) {
+							break;  // still on screen
+						}
+						FreeTex(it.srv, it.img);
+						it.url.clear();
+						it.state = State::None;  // loaded again when scrolled back into view
+						it.loadedDim = 0;
+						g_dirtyItems.insert(loaded[n]);
+					}
+				}
+			}
+			if (auto list = Wall::TakePlacedList()) {
+				g_placed = std::move(*list);
+				g_placedLoading = false;
+				g_placedDirty = true;
+			}
+			for (int n = 0; n < 4 && !g_previewQueue.empty(); ++n) {  // frame previews: a few a frame
+				const auto [shape, style] = g_previewQueue.front();
+				g_previewQueue.pop_front();
+				g_previewsOut[std::to_string(shape)][std::to_string(style)] = FramePreviewUrl(shape, style);
+			}
+			if (g_uiMode == UiMode::FrameMenu) {
+				if (g_changePending > 0 && --g_changePending == 0) {
+					g_frameDirty = true;  // (a swap that never reported back: the list works again)
+				}
+				UpdatePreview(g_frameMenu.picturePath);
+			}
+			if (g_pendingUiScale > 0.0f) {
+				if (std::fabs(g_pendingUiScale - cfg.uiScale) > 0.001f) {
+					cfg.uiScale = g_pendingUiScale;
+					::WritePrivateProfileStringA("General", "fUIScale", fmt::format("{:.2f}", cfg.uiScale).c_str(), g_iniPath.c_str());
+					spdlog::info("Interface size {:.0f}%", cfg.uiScale * 100.0f);
+					if (g_imguiReady) {
+						g_pendingTheme = true;  // (the classic windows' fonts, the next time they're drawn)
+					}
+				}
+				g_pendingUiScale = -1.0f;
+			}
+			WebFlush(false);
+		}
 	}  // namespace
 
 	void LoadSettings()
@@ -2400,6 +3133,7 @@ namespace Gallery
 		wall.showPlacementWarnings = note("bShowPlacementWarnings", true);
 		wall.showErrors = note("bShowErrors", true);
 		cfg.placementInfo = note("bShowPlacementInfo", true);
+		cfg.magelight = ::GetPrivateProfileIntA("General", "bMagelight", 1, ini.c_str()) != 0;
 		spdlog::info("Notifications: on={} size={} distance={} frame={} help={} confirm={} warnings={} errors={} info line={}", wall.notifications,
 			wall.showSize, wall.showDistance, wall.showFrameName, wall.showPlacementHelp, wall.showConfirmations, wall.showPlacementWarnings,
 			wall.showErrors, cfg.placementInfo);
@@ -2516,7 +3250,7 @@ namespace Gallery
 	// ---------------------------------------------------------------- launcher (Risa's All In One Menu)
 	bool LauncherOpen(bool a_examine)
 	{
-		if (g_open || g_wantOpen) {
+		if (g_open || g_wantOpen || g_webSession) {
 			return true;
 		}
 		auto* ui = RE::UI::GetSingleton();
@@ -2538,9 +3272,17 @@ namespace Gallery
 		return true;
 	}
 
-	void LauncherClose() { g_wantOpen = false; }
+	void LauncherClose()
+	{
+		g_wantOpen = false;
+		if (g_webSession) {
+			Web::Close();
+		}
+	}
 
-	bool IsOpen() { return g_open || g_wantOpen; }
+	bool IsOpen() { return g_open || g_wantOpen || g_webSession; }
+
+	void StartWeb() { Web::Startup(cfg.magelight); }
 
 	void SetNativeKeyEnabled(bool a_on, Launcher a_by)
 	{
@@ -2578,6 +3320,7 @@ namespace Gallery
 				spdlog::info("Picture loading: {} background thread(s), thumbnail cache {}", workers, ToUtf8(g_cacheDir));
 			}
 			g_displayH = static_cast<float>(desc.BufferDesc.Height);
+			g_displayW = static_cast<float>(desc.BufferDesc.Width);
 			g_gameWindow = desc.OutputWindow;
 			spdlog::info("Attached to the game's swap chain ({}x{})", desc.BufferDesc.Width, desc.BufferDesc.Height);
 		}
@@ -2588,21 +3331,42 @@ namespace Gallery
 		ApplyPlacementControls(Wall::IsPlacing());
 		Wall::Tick();
 		if (auto activated = Wall::TakeActivatedFrame(); activated && !Wall::IsPlacing()) {
-			if (!g_open && !g_wantOpen) {
+			if (!g_open && !g_wantOpen && !g_webSession) {
 				Ui::ResetFrameMenu();
 				g_frameMenu = *activated;
 				g_uiMode = UiMode::FrameMenu;
 				g_wantOpen = true;
-			} else if (g_open && g_uiMode == UiMode::FrameMenu) {
+			} else if ((g_open || g_webSession) && g_uiMode == UiMode::FrameMenu) {
 				g_frameMenu = *activated;  // after Change frame: the menu now controls the new frame
 				g_changePending = 0;
+				g_frameDirty = true;
+			}
+		}
+		// Magelight UI installed: the windows are its pages (Web.cpp), the classic ones only when it can't
+		if (Web::HasHost() || g_webSession) {
+			WebPump();
+			if (g_webSession && !Web::HasHost()) {
+				WebClosed();  // (Magelight turned its overlay off while the gallery was up)
+			}
+			if (g_wantOpen && !g_open && !g_webSession && Web::Usable()) {
+				g_wantOpen = false;
+				WebOpen();
+			}
+			if (g_webSession) {
+				WebUpdate();
 			}
 		}
 		if (g_wantOpen != g_open) {
 			ApplyOpen(g_wantOpen);
 		}
 		Wall::PlacementStatus placing;
-		const bool            infoLine = !g_open && cfg.placementInfo && Wall::GetPlacementStatus(placing);
+		bool                  infoLine = !g_open && !g_webSession && cfg.placementInfo && Wall::GetPlacementStatus(placing);
+		if (infoLine && Web::HudUsable()) {
+			Web::Hud(HudJson(placing));  // the page draws the bar
+			infoLine = false;
+		} else {
+			Web::HideHud();
+		}
 		if ((!g_open && !infoLine) || g_imguiFailed) {
 			if (!g_open) {
 				std::lock_guard lk(g_inputMtx);

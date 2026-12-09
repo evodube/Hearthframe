@@ -21,5 +21,7 @@ Third-party parts
 - stb (https://github.com/nothings/stb): MIT License / public domain.
 - RisaMenuIntegrationAPI.h (Risa's All In One Menu integration header): by Risa, included with permission.
 - Fonts in Fonts\: Cinzel and Inter, SIL Open Font License 1.1 (OFL-Cinzel.txt, OFL-Inter.txt).
+- MagelightUI_API.h (Magelight UI's API header, by Severause): MIT License. Magelight UI itself is a separate mod.
+- Font in Data\Magelight\Hearthframe\fonts\: Barlow Condensed, SIL Open Font License 1.1 (OFL-BarlowCondensed.txt).
 - Frame meshes and textures: Artisanix. These art assets are not covered by the GPL; they are
   shipped alongside the plugin under their author's own permissions.

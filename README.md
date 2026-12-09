@@ -17,6 +17,10 @@ Press **F8**, browse your screenshots or artwork, pick one, and hang it in your 
 
 No other mods are needed: no SkyUI, MCM or other masters beyond `Skyrim.esm`. The plugin is **ESL-flagged**.
 
+Optional: **[Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303)** (1.5.0 or newer). With it, every
+Hearthframe window is a Magelight page in the Dear Diary look (see "The Magelight windows" below). Without it, the classic
+windows open, as before.
+
 ---
 
 ## Features
@@ -74,6 +78,20 @@ No other mods are needed: no SkyUI, MCM or other masters beyond `Skyrim.esm`. Th
   hung picture: its menu, otherwise the gallery). Unticking Hearthframe in Hearthhub's settings gives the key back.
   Without Hearthhub nothing changes.
 
+### The Magelight windows
+- With [Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303) installed, the gallery, the picture viewer,
+  Hang on Wall, Rename, Placed Pictures, Settings, the frame menu, Change Frame and the bar at the bottom while hanging are
+  HTML pages Magelight draws (`Data\Magelight\Hearthframe\views\gallery` and `views\hud`), in the **Dear Diary** look of
+  uranreactor's Dear Diary Dark Mode SkyUI replacer: near-black pages in a thin bronze frame, warm text in Barlow Condensed,
+  the chosen thing in dark red.
+- Everything the classic windows do, the pages do: search, folder tabs, thumbnail size, interface and text size
+  (Ctrl + mouse wheel), right-click to rename, Previous / Next with the arrow keys, the frame pictures in Hang on Wall and
+  Change Frame, the settings and their descriptions. Esc puts away what's on top (a dialog, the viewer, the search),
+  then closes; the gallery key closes too.
+- The world keeps going while a window is up (a frame being changed or moved shows it), as with the classic windows.
+- `bMagelight=0` in `Hearthframe.ini` brings back the classic windows with Magelight installed. They also open when
+  Magelight draws with its CPU renderer (it can't show pictures then).
+
 ### Settings
 - In-game **Settings** window with Save / Cancel; changes apply immediately and are written to `Hearthframe.ini`
 - Gallery key picker (ignores Tab / Alt / Ctrl / Shift / Win / Enter, cancels on Alt+Tab, warns about keys the game already uses)
@@ -118,6 +136,11 @@ Data/
         ├── Lang/                       english.json (translation template) + TRANSLATING.txt
         ├── LICENSE.txt                 GNU GPL v3
         └── README.txt                  copyright, license and source link
+Data/Magelight/Hearthframe/             the Magelight UI pages (used only when Magelight UI is installed)
+├── views/gallery/                      every window: index.html, gallery.css, gallery.js
+├── views/hud/                          the bar while hanging
+├── fonts/                              Barlow Condensed (+ OFL license)
+└── img/cursor.png                      the game's arrow
 ```
 
 Created at run time:
@@ -137,7 +160,7 @@ Everything can be changed in game, but [`Hearthframe.ini`](Hearthframe.ini) is d
 
 | Section | Keys |
 |---|---|
-| `[General]` | `sFolder`, `iToggleKey`, `bRecursive`, `iThumbnailSize`, `iGalleryFolder`, `fFontSize`, `fUIScale`, `fMouseSpeed`, `sLanguage` |
+| `[General]` | `sFolder`, `iToggleKey`, `bRecursive`, `iThumbnailSize`, `iGalleryFolder`, `fFontSize`, `fUIScale`, `fMouseSpeed`, `bMagelight`, `sLanguage` |
 | `[Frames]` | `iPictureResolution`, `iDefaultFrameStyle`, `fPlaceReach`, `fExamineReach`, `bCleanUpTextures`, `iResizeWith` |
 | `[Notifications]` | `bNotifications`, `bShowSize`, `bShowDistance`, `bShowFrameName`, `bShowPlacementHelp`, `bShowConfirmations`, `bShowPlacementWarnings`, `bShowErrors`, `bShowPlacementInfo` |
 | `[Debug]` | `bHookPresent`, `bInputSink` (troubleshooting switches) |
@@ -172,7 +195,10 @@ The frame meshes and textures are **not** in this repository. They ship in the r
 |---|---|
 | `src/main.cpp` | SKSE entry point, logging, Present hook install |
 | `src/Gallery.cpp` | Gallery window, input, picture loading and thumbnail cache, settings |
-| `src/Ui.cpp`, `src/Theme.cpp` | ImGui screens and the parchment / wood look |
+| `src/Ui.cpp`, `src/Theme.cpp` | ImGui screens and the parchment / wood look (the classic windows) |
+| `src/Web.cpp`, `src/magelight/` | Optional Magelight UI host: its pages, UI mode, pictures handed to them (`MagelightUI_API.h`, MIT); `src/Gallery.cpp` decides what they show |
+| `assets/magelight/Hearthframe/` | The Magelight pages (gallery and hanging bar) in the Dear Diary look |
+| `tools/preview_magelight.py` | Screenshots of the Magelight pages outside the game (Playwright), with made-up pictures |
 | `src/Wall.cpp` | Hanging frames: placement, frame menu, co-save, cleanup |
 | `src/Dds.cpp` | Picture → DDS (BC1 + mipmaps) conversion |
 | `src/Lang.cpp`, `src/Strings.inc` | Translations: the built-in English text (`Strings.inc`) and the language file loader |
@@ -195,7 +221,9 @@ The frame meshes and textures are **not** in this repository. They ship in the r
 - [stb](https://github.com/nothings/stb) for image loading and DXT compression
 - [CommonLibSSE-NG](https://github.com/alandtse/CommonLibVR/tree/ng) and the [SKSE](https://skse.silverlock.org/) team
 - Risa for the All In One Menu integration header
-- [Cinzel](https://github.com/NDISCOVER/Cinzel) and [Inter](https://github.com/rsms/inter) fonts (SIL Open Font License 1.1)
+- [Cinzel](https://github.com/NDISCOVER/Cinzel), [Inter](https://github.com/rsms/inter) and [Barlow Condensed](https://github.com/jpt/barlow) fonts (SIL Open Font License 1.1)
+- [Magelight UI](https://www.nexusmods.com/skyrimspecialedition/mods/193303) by Severause (its API header, MIT)
+- The Dear Diary look after uranreactor's Dear Diary Dark Mode SkyUI replacer
 
 ---
 

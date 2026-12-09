@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Lang
 {
@@ -58,6 +59,9 @@ namespace Lang
 
 	// A frame's display name, e.g. "Rustic Dark Oak" -> the "frame.RusticDarkOak" line if translated.
 	const char* FrameName(const char* a_english);
+
+	// Every line as the player reads it (the translation where there is one), for the Magelight pages.
+	std::vector<std::pair<std::string_view, const char*>> All();
 
 	// The language in use ("english", "french", ...), and the font the language file asks for
 	// (full path, empty if none) - merged into every font so its letters show up.

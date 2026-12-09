@@ -22,7 +22,7 @@ find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
 add_commonlibsse_plugin(${PROJECT_NAME}
     AUTHOR "evodube"
     USE_ADDRESS_LIBRARY
-    SOURCES src/main.cpp src/Gallery.cpp src/Wall.cpp src/Dds.cpp src/Theme.cpp src/Ui.cpp src/Risa.cpp src/Hub.cpp src/Lang.cpp)
+    SOURCES src/main.cpp src/Gallery.cpp src/Wall.cpp src/Dds.cpp src/Theme.cpp src/Ui.cpp src/Risa.cpp src/Hub.cpp src/Lang.cpp src/Web.cpp)
 
 target_include_directories(${PROJECT_NAME} PRIVATE src extern/risa extern/hearthhub ${STB_INCLUDE_DIRS})  # RisaMenuIntegrationAPI.h, HearthhubAPI.h
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)

@@ -338,6 +338,18 @@ namespace Lang
 		return t ? t : a_english;
 	}
 
+	std::vector<std::pair<std::string_view, const char*>> All()
+	{
+		Load();
+		std::vector<std::pair<std::string_view, const char*>> out;
+		out.reserve(std::size(kBuiltin));
+		for (const auto& b : kBuiltin) {
+			const auto it = g_tr.find(b.key);
+			out.emplace_back(b.key, it != g_tr.end() ? it->second.c_str() : b.text);
+		}
+		return out;
+	}
+
 	const std::string& Language()
 	{
 		Load();

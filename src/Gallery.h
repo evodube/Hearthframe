@@ -49,6 +49,9 @@ namespace Gallery
 	void        SetNativeKeyEnabled(bool a_on, Launcher a_by);  // false: the gallery key is ignored (that launcher has it)
 	std::string ToggleKeyName();                   // the gallery key's name, e.g. "F8"
 
+	// kDataLoaded: the windows as Magelight UI pages when it's installed (Web.cpp); otherwise the classic ones.
+	void StartWeb();
+
 	// Called from inside the game's IDXGISwapChain::Present, on the render thread.
 	void OnPresent(IDXGISwapChain* a_swapChain);
 
