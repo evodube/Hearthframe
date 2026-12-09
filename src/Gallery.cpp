@@ -231,7 +231,8 @@ namespace Gallery
 
 		std::atomic<bool> g_open{ false };
 		std::atomic<bool> g_wantOpen{ false };  // toggled by the input sink, applied in Present
-		std::atomic<bool> g_nativeKeyEnabled{ true };  // false while a launcher (Risa's menu) manages the gallery key
+		std::atomic<bool> g_nativeKeyEnabled{ true };  // false while a launcher (Risa's menu, Hearthhub) manages the gallery key
+		std::atomic<std::uint32_t> g_keyTakers{ 0 };   // which launchers have it (one bit each): the key works when none has
 		bool              g_needScan = false;
 		bool              g_imguiReady = false;
 		bool              g_imguiFailed = false;
@@ -2513,7 +2514,7 @@ namespace Gallery
 	}
 
 	// ---------------------------------------------------------------- launcher (Risa's All In One Menu)
-	bool LauncherOpen()
+	bool LauncherOpen(bool a_examine)
 	{
 		if (g_open || g_wantOpen) {
 			return true;
@@ -2524,6 +2525,14 @@ namespace Gallery
 			spdlog::info("Launcher: gallery not opened (hanging a picture, in a conversation or the game is paused)");
 			return false;
 		}
+		if (a_examine) {
+			// as the gallery key does: looking at a hung picture opens its menu, otherwise the gallery
+			Wall::RequestExamine([] {
+				g_uiMode = UiMode::Gallery;
+				g_wantOpen = true;
+			});
+			return true;
+		}
 		g_uiMode = UiMode::Gallery;
 		g_wantOpen = true;
 		return true;
@@ -2533,10 +2542,13 @@ namespace Gallery
 
 	bool IsOpen() { return g_open || g_wantOpen; }
 
-	void SetNativeKeyEnabled(bool a_on)
+	void SetNativeKeyEnabled(bool a_on, Launcher a_by)
 	{
-		if (g_nativeKeyEnabled.exchange(a_on) != a_on) {
-			spdlog::info("Gallery key {} {}", KeyName(cfg.toggleScan), a_on ? "listening again" : "handed to the launcher");
+		const std::uint32_t bit = 1u << static_cast<std::uint32_t>(a_by);
+		const std::uint32_t takers = a_on ? (g_keyTakers.fetch_and(~bit) & ~bit) : (g_keyTakers.fetch_or(bit) | bit);
+		const bool          on = takers == 0;  // Risa's menu and Hearthhub can both have it: back only when neither does
+		if (g_nativeKeyEnabled.exchange(on) != on) {
+			spdlog::info("Gallery key {} {}", KeyName(cfg.toggleScan), on ? "listening again" : "handed to the launcher");
 		}
 	}
 

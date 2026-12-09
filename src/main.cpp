@@ -13,6 +13,7 @@
 // (LICENSE.txt). If not, see <https://www.gnu.org/licenses/>.
 
 #include "Gallery.h"
+#include "Hub.h"
 #include "Risa.h"
 #include "Wall.h"
 
@@ -145,6 +146,7 @@ namespace
 		spdlog::info("SKSE message {}", a_msg->type);
 		if (a_msg->type == SKSE::MessagingInterface::kPostLoad) {
 			Risa::Register();  // all plugins are loaded now; adds the gallery to Risa's launcher if it's installed
+			Hub::Register();   // and to Hearthhub's, if that's installed
 			return;
 		}
 		if (a_msg->type == SKSE::MessagingInterface::kPostLoadGame || a_msg->type == SKSE::MessagingInterface::kNewGame) {

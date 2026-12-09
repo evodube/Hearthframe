@@ -41,7 +41,7 @@ namespace Risa
 		bool OpenMenu(void*) { return Gallery::LauncherOpen(); }
 		void CloseMenu(void*) { Gallery::LauncherClose(); }
 		bool IsMenuOpen(void*) { return Gallery::IsOpen(); }
-		void SetHotkeyEnabled(void*, bool a_enabled) { Gallery::SetNativeKeyEnabled(a_enabled); }
+		void SetHotkeyEnabled(void*, bool a_enabled) { Gallery::SetNativeKeyEnabled(a_enabled, Gallery::Launcher::Risa); }
 	}
 
 	void Register()

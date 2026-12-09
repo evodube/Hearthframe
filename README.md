@@ -68,6 +68,12 @@ No other mods are needed: no SkyUI, MCM or other masters beyond `Skyrim.esm`. Th
   **Hearthframe** button to its launcher. Risa can then manage the gallery key (or give it a new one);
   excluding Hearthframe in Risa gives the key back. Without Risa nothing changes, and Risa is not a requirement.
 
+### Hearthhub
+- When [Hearthhub](https://github.com/evodube/hearthhub) is installed, the gallery joins its launcher (one key for all of
+  evodube's menus) and the gallery key is switched off; picking Hearthframe there does what the key did (looking at a
+  hung picture: its menu, otherwise the gallery). Unticking Hearthframe in Hearthhub's settings gives the key back.
+  Without Hearthhub nothing changes.
+
 ### Settings
 - In-game **Settings** window with Save / Cancel; changes apply immediately and are written to `Hearthframe.ini`
 - Gallery key picker (ignores Tab / Alt / Ctrl / Shift / Win / Enter, cancels on Alt+Tab, warns about keys the game already uses)
@@ -171,6 +177,7 @@ The frame meshes and textures are **not** in this repository. They ship in the r
 | `src/Dds.cpp` | Picture → DDS (BC1 + mipmaps) conversion |
 | `src/Lang.cpp`, `src/Strings.inc` | Translations: the built-in English text (`Strings.inc`) and the language file loader |
 | `src/Risa.cpp` | Optional Risa's All In One Menu launcher integration (`extern/risa/RisaMenuIntegrationAPI.h`, by Risa, included with permission) |
+| `src/Hub.cpp` | Optional Hearthhub launcher integration (`extern/hearthhub/HearthhubAPI.h`) |
 | `src/Frames.h` | Frame list (generated) |
 | `tools/catalog.py` | Frame catalog: source mesh → shape and style name |
 | `tools/make_esp.py` | Generates `Hearthframe.esp` and `src/Frames.h` from the catalog (`python tools/make_esp.py tools/frames.json`) |
