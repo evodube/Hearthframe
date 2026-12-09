@@ -136,7 +136,7 @@
 	}
 
 	function renderTools() {
-		const viewer = U.viewing >= 0;
+		const viewer = U.viewing >= 0 || inSettings();
 		$("tools").classList.toggle("hidden", viewer);
 		$("tabs").classList.toggle("hidden", viewer);
 		if (viewer) return;
@@ -299,7 +299,8 @@
 	function renderViewer() {
 		const v = $("viewer"), on = U.viewing >= 0 && S.items[U.viewing];
 		v.classList.toggle("hidden", !on);
-		$("grid").classList.toggle("hidden", !!on);
+		$("grid").classList.toggle("hidden", !!on || inSettings());
+		v.classList.toggle("hidden", !on || inSettings());
 		if (!on) { v.innerHTML = ""; return; }
 		const it = S.items[U.viewing];
 		const full = S.full && S.full.i === U.viewing && S.full.gen === S.gen ? S.full : null;
@@ -323,7 +324,8 @@
 		renderNote();
 		renderViewer();
 		renderFoot();
-		if (U.viewing < 0) renderGrid(true);
+		$("foot").classList.toggle("hidden", inSettings());
+		if (U.viewing < 0 && !inSettings()) renderGrid(true);
 		updateEsc();
 	}
 
@@ -359,9 +361,16 @@
 		return '<div class="page dialog ' + cls + '">' + corners() + (x ? closeBtn(x, "x") : "") + '<div class="dtop"><div class="title">' + esc(title) + "</div>" + (sub ? '<div class="sub' + (subName ? " caps" : "") + '">' + esc(sub) + "</div>" : "") + "</div>" + body + (btns ? '<div class="dbtns">' + btns + "</div>" : "") + "</div>";
 	}
 
+	const inSettings = () => !!(U.dlg && U.dlg.kind === "settings");
 	function renderDlg() {
-		const d = U.dlg, box = $("dlg");
-		box.classList.toggle("hidden", !d);
+		const d = U.dlg, box = $("dlg"), pane = $("setpane"), sett = inSettings();
+		// Settings take the gallery window's place (its grid, toolbar and tabs); the other dialogs come up over it
+		if (sett !== !pane.classList.contains("hidden")) {
+			pane.classList.toggle("hidden", !sett);
+			if (!sett) pane.innerHTML = "";
+			if (U.screen === "gallery") renderWindow();
+		}
+		box.classList.toggle("hidden", !d || sett);
 		if (!d) { box.innerHTML = ""; updateEsc(); return; }
 		const keepScroll = (sel) => { const el = box.querySelector(sel); return el ? el.scrollTop : 0; };
 		const restore = (sel, v) => { const el = box.querySelector(sel); if (el) el.scrollTop = v; };
@@ -387,9 +396,10 @@
 			box.innerHTML = renderPlaced(d);
 			restore(".list", sc);
 		} else if (d.kind === "settings") {
-			const sc = keepScroll(".rows");
-			box.innerHTML = renderSettings(d);
-			restore(".rows", sc);
+			const r = pane.querySelector(".rows"), sc = r ? r.scrollTop : 0;
+			pane.innerHTML = renderSettings(d);
+			const r2 = pane.querySelector(".rows");
+			if (r2) r2.scrollTop = sc;
 			bindSettings(d);
 		}
 		updateEsc();
@@ -521,10 +531,12 @@
 		body += '<div class="panel desc"><div class="dt">' + esc(hk ? t(hk[0]) : tabs[d.tab]) + '</div><div class="dx">' + esc(hk ? (hk[1] ? t(hk[1]) : "") : blurbs[d.tab]) + "</div></div></div>";
 		const btns = '<button class="btn big" data-act="setReset" data-ml-sound="click">' + esc(t("settings.reset_tab")) + '</button><div class="ini">' + esc(m ? m.iniPath : "") + '</div><div class="fill"></div>' +
 			'<button class="btn big" style="min-width:170px" data-act="dlgClose" data-ml-sound="cancel">' + esc(t("common.cancel")) + '</button><button class="btn main big" style="min-width:170px" data-act="setSave" data-ml-sound="ok">' + esc(t("common.save")) + "</button>";
-		return dialog("settings", t("settings.title"), t("settings.subtitle"), body, btns, "dlgClose");
+		// in the gallery window itself (over the grid, like the viewer), not a window of its own
+		return '<div class="setbar"><button class="btn big" data-act="dlgClose" data-ml-sound="cancel">' + ico("back") + esc(t("viewer.back")) + '</button><div class="head">' + esc(t("settings.title")) + '</div><div class="sub">' + esc(t("settings.subtitle")) + "</div></div>" +
+			body + '<div class="dbtns">' + btns + "</div>";
 	}
 	function bindSettings(d) {
-		const box = $("dlg");
+		const box = $("setpane");
 		const fold = $("setFolder");
 		if (fold && d.m) { fold.value = d.m.folder; fold.addEventListener("input", (e) => { d.m.folder = e.target.value; }); }
 		box.querySelectorAll('input[type=range]').forEach((r) => {
